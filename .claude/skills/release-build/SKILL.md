@@ -12,6 +12,9 @@ lives at `release/TopHandler/TopHandler.exe` (inside a `release/TopHandler/` fol
 comes from `productName`/`artifactName` in `operator-shell/package.json`'s `build` config.
 Do not rename it back to "Safe Job" or place it anywhere else.
 
+All three release artifacts (operator exe, server package, extension zip) ship together
+in that same `release/TopHandler/` folder — not loose in `release/` directly.
+
 Note: an unrelated clone of a different repo (`TomasWelliam2026/TopHandler`) previously
 sat at this same path and was moved to `TopHandler-repo/` at the project root to free up
 `release/TopHandler/` for the build output. Don't confuse the two.
@@ -31,14 +34,16 @@ sat at this same path and was moved to `TopHandler-repo/` at the project root to
    npm run package
    ```
    Produces `dist/call-bridge-server.zip` and `dist/call-bridge-server.tar.gz`. Copy both
-   into `release/`.
+   into `release/TopHandler/`.
 
 3. **Extension zip**
    ```
    powershell -ExecutionPolicy Bypass -File tools/package-extension.ps1
    ```
-   Produces `dist/teams-call-answerer-extension.zip` (no token). Copy it into `release/`.
+   Produces `dist/teams-call-answerer-extension.zip` (no token). Copy it into
+   `release/TopHandler/`.
 
 4. Commit the changed files under `dist/`, `operator-shell/dist/win-unpacked/...`, and
-   `release/` together (these are tracked despite being build output — see prior release
-   commits for the pattern), with a message summarizing what source changes are included.
+   `release/TopHandler/` together (these are tracked despite being build output — see
+   prior release commits for the pattern), with a message summarizing what source changes
+   are included.
