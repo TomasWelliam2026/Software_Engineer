@@ -79,13 +79,30 @@
           <button id="endCall" class="danger" title="Hang up the call on the Teams computer too, not just release the bridge"><svg class="ic"><use href="#ic-hangup"/></svg>End call</button>
         </div>
         <p id="micSource" class="muted"></p>
+      </section>
+
+      <!-- Independent of any call: started and stopped from this app alone. Camera control never
+           waits on, or depends on, the server or a call being connected (see console.js startCamera).
+           If a call is active when started (or becomes active while the camera is already on), its
+           video is also sent into that call; otherwise it just runs as a local preview. -->
+      <section class="panel">
+        <h2><svg class="ic"><use href="#ic-camera"/></svg>Camera</h2>
         <div class="row">
-          <button id="camera" title="Send this computer's camera into the call instead of the Teams computer's"><svg class="ic"><use href="#ic-camera"/></svg><span class="label">Take full control (camera)</span></button>
+          <button id="camera" title="Turn this computer's camera on, independently of any call. While a call is connected, it's also sent into the call in place of the Teams computer's."><svg class="ic"><use href="#ic-camera"/></svg><span class="label">Turn camera on</span></button>
           <span id="cameraStatus" class="muted"></span>
         </div>
         <div class="row">
+          <label>Quality
+            <select id="cameraQuality" title="Applies the next time the camera is turned on.">
+              <option value="360">Low (480x360, 15fps)</option>
+              <option value="480" selected>Standard (640x480, 15fps)</option>
+              <option value="720">High (1280x720, 24fps)</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
           <label>Background
-            <select id="bgMode" disabled title="Take full control (camera) first: this only reaches the caller through this computer's own camera.">
+            <select id="bgMode" disabled title="Turn the camera on first.">
               <option value="none">None</option>
               <option value="blur">Blur</option>
               <option value="inTheZone1">In The Zone</option>
@@ -104,7 +121,7 @@
           <div class="meter"><div id="fromTeamsFill"></div><span id="fromTeamsPeak"></span></div>
           <div id="fromTeamsDetail" class="level-db"></div>
         </div>
-        <div class="level" id="micLevel" hidden>
+        <div class="level" id="micLevel">
           <div class="level-top"><span>Your microphone</span><span id="micState" class="level-state">…</span></div>
           <div class="meter"><div id="micFill"></div><span id="micPeak"></span><b id="micClip" title="Clipping" hidden></b></div>
           <div id="micDetail" class="level-db"></div>

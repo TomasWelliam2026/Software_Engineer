@@ -42,6 +42,15 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 });
 
+// Closing the tab normally also disconnects the port above, which already tells the server at once
+// (see bridge.js's finish()). This is a backstop for when that doesn't happen in time (e.g. the tab
+// closing takes the content script down before its own cleanup runs): chrome.tabs.onRemoved fires
+// reliably and immediately either way, so the server never has to fall back to its own timeout to
+// learn the call is over.
+chrome.tabs.onRemoved.addListener((tabId) => {
+  for (const [, b] of bridges) if (b.tabId === tabId) b.handle.stop('The Teams tab was closed.');
+});
+
 // ---- Station: the always-on link that lets the local app see rings and answer them ----------
 // Rings live in storage.session so they survive the service worker being restarted.
 const RING_TTL_MS = 120000; // forget a ring the content script never reported as ended

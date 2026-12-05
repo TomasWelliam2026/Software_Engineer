@@ -35,7 +35,7 @@ let clock = null;
 let rings = [];
 const notes = new Map(); // ringId -> Notification
 let iceServers = [];
-let camera = null; // { pc, stream } while this computer's camera is in the call
+let camera = null; // { stream, raw, effect, pc, callId } while the camera is on; pc/callId null unless attached to a call
 
 function setStatus(text) { $('status').textContent = text; }
 
@@ -418,8 +418,8 @@ function connect() {
       case 'mute-state': if (active?.callId === msg.callId) setMuted(msg.muted); break;
       case 'released': if (!active || active.callId === msg.callId) endCall(`Call ended: ${msg.reason.replace(/\.$/, '')}.`); break;
       case 'error': answering = null; setStatus(msg.message); renderRings(); break;
-      case 'video-answer': camera?.pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp }).catch(() => {}); break;
-      case 'video-ice': if (msg.candidate) camera?.pc.addIceCandidate(msg.candidate).catch(() => {}); break;
+      case 'video-answer': camera?.pc?.setRemoteDescription({ type: 'answer', sdp: msg.sdp }).catch(() => {}); break;
+      case 'video-ice': if (msg.candidate) camera?.pc?.addIceCandidate(msg.candidate).catch(() => {}); break;
     }
   };
   ws.onclose = (e) => {
@@ -464,6 +464,10 @@ function resumed(msg) {
   setMuted(msg.muted ?? muted);
   setHeld(msg.held ?? held);
   sendMic();
+  // The camera itself kept running through the drop (see startCamera/detachCamera): if the network
+  // loss took its own connection down too, it detached from the call rather than stopping, so it
+  // just needs sending into the call again now that there's a call to send it to.
+  if (camera && !camera.pc) attachCamera();
 }
 
 function keepMic(pcm) {
@@ -626,7 +630,7 @@ async function startCall(callId, caller, startMuted = false, { seq = 0, got = 0,
   produced = sentUpTo = got; // this microphone's frames are numbered on from what the call already has
   setMuted(startMuted);
   setHeld(startHeld);
-  $('micLevel').hidden = false;
+  if (camera) attachCamera(); // already on: send it into this call too
   updateRinging(rings);
   $('active').hidden = false;
   $('activeCaller').textContent = caller;
@@ -734,7 +738,7 @@ function endCall(message) {
     audio.ctx.close();
     audio = null;
   }
-  stopCamera(false);
+  detachCamera(); // the call this camera was sent into is ending; the camera itself stays on
   const wasActive = !!active;
   active = null;
   linked = false;
@@ -744,31 +748,48 @@ function endCall(message) {
   setHeld(false);  // and sending
   clearTimeout(clock);
   $('active').hidden = true;
-  $('micLevel').hidden = true;
   if (wasActive) updateRinging(rings);
   if (message) setStatus(message);
 }
 
 // ---- Camera control ----------------------------------------------------------------------------
-// "Take full control" sends this computer's camera into the call in place of the Teams computer's,
-// over a direct WebRTC connection (via the TURN relay the server handed us in iceServers). It can
-// start or stop at any point in the call, independently of the mic bridge above, which keeps running
-// either way.
+// Turning the camera on or off is entirely this app's own decision, never the server's or a call's:
+// startCamera/stopCamera work whether or not a call is connected. Separately, attachCamera/
+// detachCamera send the already-running camera into whichever call is active, over a direct WebRTC
+// connection (via the TURN relay the server handed us in iceServers) — a call starting or ending
+// attaches or detaches it, but never turns the camera itself on or off.
 
 function setCameraButton() {
   $('camera').setAttribute('aria-pressed', !!camera);
-  $('camera').querySelector('.label').textContent = camera ? 'Stop camera' : 'Take full control (camera)';
+  $('camera').querySelector('.label').textContent = camera ? 'Turn camera off' : 'Turn camera on';
   // A background chosen here only ever reaches the caller through this computer's own camera (see
   // startCamera): disabled otherwise, so picking one while Teams still carries the call doesn't look
   // like a silent no-op.
   $('bgMode').disabled = !camera;
+  // Quality only takes effect on the next getUserMedia call (startCamera), so changing it mid-stream
+  // would silently do nothing: disabled while a camera is already live, same as the reason above.
+  $('cameraQuality').disabled = !!camera;
 }
 
+// Quality options for the camera this app can send into a call (see $('cameraQuality') in index.html).
+const CAMERA_QUALITIES = {
+  360: { width: 480, height: 360, frameRate: 15 },
+  480: { width: 640, height: 480, frameRate: 15 },
+  720: { width: 1280, height: 720, frameRate: 24 },
+};
+const CAMERA_QUALITY_KEY = 'callBridge.cameraQuality';
+try { $('cameraQuality').value = localStorage.getItem(CAMERA_QUALITY_KEY) || '480'; } catch { /* nothing remembered */ }
+$('cameraQuality').addEventListener('change', () => {
+  try { localStorage.setItem(CAMERA_QUALITY_KEY, $('cameraQuality').value); } catch { /* not remembered */ }
+});
+
+/** Turns this computer's camera on. Works with or without a call connected. */
 async function startCamera() {
-  if (!active || camera) return;
-  let raw = null, effect = null, pc = null;
+  if (camera) return;
+  let raw = null, effect = null;
   try {
-    raw = await media.getUserMedia({ video: { width: 640, height: 480, frameRate: 15 } });
+    const video = CAMERA_QUALITIES[$('cameraQuality').value] || CAMERA_QUALITIES[480];
+    raw = await media.getUserMedia({ video });
     // The background is applied here: in this mode the call carries this camera, not the Teams
     // computer's, so a background chosen in Teams itself never reaches the caller.
     try {
@@ -777,48 +798,76 @@ async function startCamera() {
       setStatus(`Background effect unavailable, sending the plain camera: ${err.message}`);
     }
     const stream = effect?.stream || raw;
-    pc = new RTCPeerConnection({ iceServers });
-    camera = { pc, stream, raw, effect, callId: active.callId };
-    pc.onicecandidate = (e) => ws?.send(JSON.stringify({ type: 'video-ice', callId: active.callId, candidate: e.candidate || null }));
-    pc.onconnectionstatechange = () => {
-      if (camera && ['failed', 'closed'].includes(pc.connectionState)) stopCamera();
-    };
-    for (const track of stream.getVideoTracks()) pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] });
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error('Not connected to the server.');
-    ws.send(JSON.stringify({ type: 'video-offer', callId: active.callId, sdp: pc.localDescription.sdp }));
+    camera = { stream, raw, effect, pc: null, callId: null };
     $('cameraPreview').srcObject = stream;
     $('cameraPreview').hidden = false;
-    $('cameraStatus').textContent = 'Sending this camera to the call.';
+    $('cameraStatus').textContent = 'Camera on.';
     setCameraButton();
+    if (active) attachCamera(); // already on a call: send it in right away
   } catch (err) {
-    // Whatever got opened above (raw track, effect, connection) must not outlive a failed start,
-    // and the button must flip back so there's still a way to notice and recover: without this, a
-    // send failing partway through (e.g. the server connection dropping) left `camera` set but the
-    // button still saying "Take full control", with the real camera still held open and no way to
-    // stop it short of reloading the page.
+    // Whatever got opened above must not outlive a failed start, and the button must flip back so
+    // there's still a way to notice and recover: without this, a failure partway through left
+    // `camera` set but the button still saying "Turn camera on", with the real camera still held
+    // open and no way to stop it short of reloading the page.
     effect?.stop();
     raw?.getTracks().forEach(t => t.stop());
-    pc?.close();
     camera = null;
     setCameraButton();
     setStatus(`Camera unavailable (${err.name || 'Error'}): ${err.message}`);
   }
 }
 
-function stopCamera(notifyServer = true) {
+/** Sends the already-running camera into whichever call is active now. No-op without one. */
+async function attachCamera() {
+  if (!camera || camera.pc || !active) return;
+  const callId = active.callId;
+  try {
+    const pc = new RTCPeerConnection({ iceServers });
+    camera.pc = pc;
+    camera.callId = callId;
+    pc.onicecandidate = (e) => ws?.send(JSON.stringify({ type: 'video-ice', callId, candidate: e.candidate || null }));
+    pc.onconnectionstatechange = () => {
+      // This call's own end already detaches (see endCall): this only catches the WebRTC connection
+      // itself failing mid-call (e.g. a network change), without ever touching the camera itself.
+      if (camera?.pc === pc && ['failed', 'closed'].includes(pc.connectionState)) detachCamera();
+    };
+    for (const track of camera.stream.getVideoTracks()) pc.addTransceiver(track, { direction: 'sendonly', streams: [camera.stream] });
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error('Not connected to the server.');
+    ws.send(JSON.stringify({ type: 'video-offer', callId, sdp: pc.localDescription.sdp }));
+    $('cameraStatus').textContent = 'Sending this camera to the call.';
+  } catch (err) {
+    camera.pc?.close();
+    camera.pc = null;
+    camera.callId = null;
+    setStatus(`Could not send the camera into the call (${err.name || 'Error'}): ${err.message}`);
+  }
+}
+
+/** Stops sending the camera into a call, without turning the camera itself off. */
+function detachCamera(notifyServer = true) {
+  if (!camera?.pc) return;
+  const { pc, callId } = camera;
+  pc.close();
+  camera.pc = null;
+  camera.callId = null;
+  $('cameraStatus').textContent = 'Camera on.';
+  if (notifyServer && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'video-stop', callId }));
+}
+
+/** Turns the camera itself off (and detaches it from any call first). */
+function stopCamera() {
   if (!camera) return;
-  const { pc, raw, effect, callId } = camera;
+  const { raw, effect } = camera;
+  detachCamera();
   effect?.stop();
   raw.getTracks().forEach(t => t.stop());
-  pc.close();
   camera = null;
   $('cameraPreview').hidden = true;
   $('cameraPreview').srcObject = null;
   $('cameraStatus').textContent = '';
   setCameraButton();
-  if (notifyServer && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'video-stop', callId }));
 }
 
 function tick() {
@@ -1077,7 +1126,14 @@ function drawMeters(now) {
   $('fromTeamsState').dataset.state = on ? 'on' : 'off';
   $('fromTeamsDetail').textContent = detail;
 
-  if ($('micLevel').hidden) return;
+  // Always shown, not just on a call (see index.html): idle outside one, since there's no
+  // microphone capture to report without a call to send it into.
+  if (!active) {
+    $('micState').textContent = 'Idle';
+    $('micState').dataset.state = 'off';
+    $('micDetail').textContent = 'No call connected.';
+    return;
+  }
   const hearing = micBar.draw(now, dt);
   const sending = !muted && !held;
   $('micState').textContent = muted ? 'Muted' : held ? 'Held' : 'Sending';
@@ -1162,7 +1218,10 @@ async function chooseBackground(choice) {
     Object.assign(background, { mode: choice, image: null });
   }
   camera?.effect?.setSettings(background);
-  if (background.mode !== 'none') BackgroundEffect.preload().catch(() => setStatus('The background effect could not load.'));
+  // Preloaded unconditionally (this runs once at startup via the IIFE below, even for 'none'): the
+  // segmenter needs to be warm for turning the camera on too, so the first click isn't also
+  // the moment it downloads and inits the model (that used to make the first activation slow).
+  BackgroundEffect.preload().catch(() => setStatus('The background effect could not load.'));
 }
 
 $('bgMode').addEventListener('change', () => chooseBackground($('bgMode').value));

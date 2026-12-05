@@ -33,7 +33,12 @@ const OPERATOR_TOKEN = process.env.OPERATOR_TOKEN || CALL_TOKEN;
 const TURN_PORT = Number(process.env.TURN_PORT) || 3478;
 const TURN_USERNAME = 'call-bridge'; // must match turn-server.js
 const HELLO_TIMEOUT_MS = 5000;
-const RESUME_GRACE_MS = 60000;   // a call whose extension or operator reconnects within this carries on where it was
+const RESUME_GRACE_MS = 60000;   // a call whose operator reconnects within this carries on where it was
+// The extension gets a shorter grace than the operator above: bridge.js and background.js now tell
+// the server at once whenever a call genuinely ends (hangup detected, tab closed, bridge replaced),
+// so by the time this is the only way the server finds out, it's a real network loss, not a normal
+// goodbye, and there's much less reason to make the operator's app sit on a dead call for a minute.
+const CALL_RESUME_GRACE_MS = 15000;
 const HOLD_FRAMES = 3000;        // up to 60 s of audio held for a side that is reconnecting, delivered when it's back
 const FORMAT = { encoding: 'pcm_s16le', sampleRate: 16000, channels: 1 };
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -333,7 +338,7 @@ function onCallSocket(ws) {
     if (!call || call.ws !== ws || !calls.has(call.id)) return;
     call.ws = null;
     const c = call;
-    c.endTimer = setTimeout(() => endCall(c, 'extension disconnected for over a minute'), RESUME_GRACE_MS);
+    c.endTimer = setTimeout(() => endCall(c, `extension disconnected for over ${CALL_RESUME_GRACE_MS / 1000} s`), CALL_RESUME_GRACE_MS);
     log(`call ${c.id.slice(0, 8)}: extension disconnected, holding the app's audio until it reconnects`);
     broadcastCalls();
   });
