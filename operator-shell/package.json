@@ -13,12 +13,13 @@
   },
   "build": {
     "appId": "com.callbridge.shell",
-    "productName": "Safe Job",
+    "productName": "TopHandler",
     "files": ["main.js", "preload.js", "setup.html", "icon.png", "package.json"],
     "win": {
       "target": "portable",
       "icon": "icon.png"
     },
+    "artifactName": "TopHandler.exe",
     "directories": {
       "output": "dist"
     }
