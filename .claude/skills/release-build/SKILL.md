@@ -8,13 +8,13 @@ description: Build and update this project's production release artifacts (opera
 ## Rule (always applies)
 
 When the operator app is built for production, the artifact is named **TopHandler** and
-lives at `release/TopHandler.exe`. This comes from `productName`/`artifactName` in
-`operator-shell/package.json`'s `build` config. Do not rename it back to "Safe Job" or
-place the built exe anywhere else.
+lives at `release/TopHandler/TopHandler.exe` (inside a `release/TopHandler/` folder). This
+comes from `productName`/`artifactName` in `operator-shell/package.json`'s `build` config.
+Do not rename it back to "Safe Job" or place it anywhere else.
 
-Note: `release/TopHandler/` (a directory, no `.exe`) is an unrelated git clone of a
-different repo (`TomasWelliam2026/TopHandler`) that happens to live in the same folder.
-Don't confuse it with the built exe, and don't touch it as part of a release build.
+Note: an unrelated clone of a different repo (`TomasWelliam2026/TopHandler`) previously
+sat at this same path and was moved to `TopHandler-repo/` at the project root to free up
+`release/TopHandler/` for the build output. Don't confuse the two.
 
 ## Steps
 
@@ -23,7 +23,7 @@ Don't confuse it with the built exe, and don't touch it as part of a release bui
    cd operator-shell
    npm run dist
    ```
-   Produces `operator-shell/dist/TopHandler.exe`. Copy it to `release/TopHandler.exe`.
+   Produces `operator-shell/dist/TopHandler.exe`. Copy it to `release/TopHandler/TopHandler.exe`.
 
 2. **Server package (zip + tar.gz)**
    ```
