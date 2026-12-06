@@ -149,7 +149,10 @@ if (location.protocol !== 'file:') {
     // edge sitting GAP px left of that row's left edge (headerRect.left) - so reading left-to-right:
     // settings, [the console's own] connection, microphone, then collapse at the far right of all
     // four (past microphone, the row's own rightmost button), not bunched in with settings.
-    const nextToRow = Math.round(window.innerWidth - headerRect.left) + GAP;
+    // Re-measured after the margin reservation above, which shifts connection/microphone left -
+    // using the pre-shrink headerRect here placed settings exactly on top of (hiding) connection.
+    const headerRectAfter = headerBtn.getBoundingClientRect();
+    const nextToRow = Math.round(window.innerWidth - headerRectAfter.left) + GAP;
     const toggle = cornerButton(nextToRow, 'Settings', ICON_GEAR);
     const micRect = document.getElementById('microphoneBtn').getBoundingClientRect();
     const farRight = Math.round(window.innerWidth - micRect.right) - GAP - SIZE;
