@@ -94,22 +94,31 @@ if (location.protocol !== 'file:') {
     const SIZE = Math.round(headerRect.height);
     const TOP = Math.round(headerRect.top);
     const GAP = 8;
-    function cornerButton(right, titleText, text) {
+    // Drawn as inline SVG (stroke paths, viewBox 0 0 20 20), not text glyphs: the console's own
+    // connection/microphone icons (server/public/index.html's #ic-plug/#ic-mic) are built the same
+    // way, and a plain '⚙'/'↓' character rendered inconsistently with them (notably the gear, which
+    // some fonts barely draw at this size) - this keeps all four buttons reading as one icon set.
+    const ICON_DOWN = '<path d="M10 4v10M6.3 10.3L10 14l3.7-3.7"/>';
+    const ICON_GEAR = '<circle cx="10" cy="10" r="2.6"/><path d="M10 2.2v2.3M10 15.5v2.3M4.4 4.4l1.6 1.6M14 14l1.6 1.6M2.2 10h2.3M15.5 10h2.3M4.4 15.6L6 14M14 6l1.6-1.6"/>';
+    function cornerButton(right, titleText, iconPaths) {
       const btn = el('button', `
         position:fixed; top:${TOP}px; right:${right}px; width:${SIZE}px; height:${SIZE}px; pointer-events:auto;
         border-radius:50%; border:1px solid ${line}; background:${DARK ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)'};
         color:${fg}; display:flex; align-items:center; justify-content:center; cursor:pointer;
-        font-size:15px; font:${FONT}; transition:background .12s ease; padding:0;
-      `, { title: titleText, textContent: text });
+        font:${FONT}; transition:background .12s ease; padding:0;
+      `, { title: titleText });
+      btn.innerHTML = `<svg viewBox="0 0 20 20" style="width:17px;height:17px;stroke:currentColor;stroke-width:1.6;fill:none;stroke-linecap:round;stroke-linejoin:round;">${iconPaths}</svg>`;
       hoverable(btn, '', `background:${DARK ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.12)'};`);
       return btn;
     }
     // `right` (CSS) for a button placed immediately left of the console's own row, i.e. its right
-    // edge sitting GAP px left of that row's left edge (headerRect.left).
+    // edge sitting GAP px left of that row's left edge (headerRect.left). Collapse sits closest to
+    // that row (far right of this pair) and settings just left of it, so reading the whole row
+    // left-to-right is: settings, collapse, [the console's own] connection, microphone.
     const nextToRow = Math.round(window.innerWidth - headerRect.left) + GAP;
-    const collapseBtn = cornerButton(nextToRow, 'Collapse to tray icon', '↓');
+    const collapseBtn = cornerButton(nextToRow, 'Collapse to tray icon', ICON_DOWN);
     collapseBtn.addEventListener('click', () => ipcRenderer.send('collapse-popup'));
-    const toggle = cornerButton(nextToRow + SIZE + GAP, 'Settings', '⚙');
+    const toggle = cornerButton(nextToRow + SIZE + GAP, 'Settings', ICON_GEAR);
 
     const overlay = el('div', `
       position:fixed; inset:0; display:none; pointer-events:none;
