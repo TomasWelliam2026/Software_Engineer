@@ -94,6 +94,17 @@ if (location.protocol !== 'file:') {
     const SIZE = Math.round(headerRect.height);
     const TOP = Math.round(headerRect.top);
     const GAP = 8;
+    // Collapse sits past microphone, the row's own rightmost button - but console.css's `main` fills
+    // the window's full width (max-width:420px == this window's own width), leaving no room there at
+    // all: a fixed-position button placed past it simply rendered outside the window's right edge
+    // (clipped/off-screen), not "to the right of mic" as intended. Reserving this margin shrinks
+    // `main` (its width is auto, capped by max-width - the margin comes out of that, not off-screen)
+    // flush to the left, freeing exactly one button's width + gap at the window's right edge for it.
+    const mainEl = document.querySelector('main');
+    if (mainEl) {
+      mainEl.style.marginLeft = '0';
+      mainEl.style.marginRight = `${SIZE + GAP}px`;
+    }
     // Drawn as inline SVG (stroke paths, viewBox 0 0 20 20), not text glyphs: the console's own
     // connection/microphone icons (server/public/index.html's #ic-plug/#ic-mic) are built the same
     // way, and a plain '⚙'/'↓' character rendered inconsistently with them (notably the gear, which
