@@ -74,30 +74,30 @@
                off, instead of disappearing, so this panel never collapses to just its buttons. -->
           <section class="panel">
             <h2><svg class="ic"><use href="#ic-camera"/></svg>Camera</h2>
-            <video id="cameraPreview" class="preview" autoplay muted playsinline></video>
-            <div class="row">
-              <button id="camera" title="Turn this computer's camera on, independently of any call. While a call is connected, it's also sent into the call in place of the Teams computer's."><svg class="ic"><use href="#ic-camera"/></svg><span class="label">Start</span></button>
-              <span id="cameraStatus" class="muted"></span>
-            </div>
-            <div class="row">
-              <label>Quality
-                <select id="cameraQuality" title="Applies the next time the camera is turned on.">
-                  <option value="360">Low (480x360, 15fps)</option>
-                  <option value="480" selected>Standard (640x480, 15fps)</option>
-                  <option value="720">High (1280x720, 24fps)</option>
-                </select>
-              </label>
-            </div>
-            <div class="row">
-              <label>Background
-                <select id="bgMode" disabled title="Turn the camera on first.">
-                  <option value="none">None</option>
-                  <option value="blur">Blur</option>
-                  <option value="inTheZone1">In The Zone</option>
-                  <option value="inTheZone2">In The Zone 2</option>
-                  <option value="starfieldGravJump">Starfield – Grav Jump</option>
-                </select>
-              </label>
+            <div class="camera-layout">
+              <div class="camera-controls">
+                <div class="row">
+                  <button id="camera" title="Turn this computer's camera on, independently of any call. While a call is connected, it's also sent into the call in place of the Teams computer's."><svg class="ic"><use href="#ic-camera"/></svg><span class="label">Start</span></button>
+                </div>
+                <span id="cameraStatus" class="muted"></span>
+                <label>Quality
+                  <select id="cameraQuality" title="Applies the next time the camera is turned on.">
+                    <option value="360">Low (480x360, 15fps)</option>
+                    <option value="480" selected>Standard (640x480, 15fps)</option>
+                    <option value="720">High (1280x720, 24fps)</option>
+                  </select>
+                </label>
+                <label>Background
+                  <select id="bgMode" disabled title="Turn the camera on first.">
+                    <option value="none">None</option>
+                    <option value="blur">Blur</option>
+                    <option value="inTheZone1">In The Zone</option>
+                    <option value="inTheZone2">In The Zone 2</option>
+                    <option value="starfieldGravJump">Starfield – Grav Jump</option>
+                  </select>
+                </label>
+              </div>
+              <video id="cameraPreview" class="preview" autoplay muted playsinline></video>
             </div>
           </section>
 

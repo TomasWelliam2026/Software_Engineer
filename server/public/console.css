@@ -167,7 +167,12 @@ button[aria-pressed=true]#sendAudio { background: var(--amber); border-color: va
 /* Always on screen, camera on or off (see index.html): a solid black box with nothing drawn into it
    reads as "camera off" just fine, so there's no need to hide it and have the panel jump in size
    the moment the camera comes on. */
-.preview { margin: 0 0 10px; width: 100%; aspect-ratio: 4 / 3; border-radius: 4px; background: #000; display: block; border: 1px solid var(--line); }
+.camera-layout { display: flex; align-items: flex-start; gap: 10px; }
+.camera-controls { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.camera-controls .row { margin-top: 0; }
+.camera-controls label { margin-top: 8px; }
+.camera-controls select { width: 100%; }
+.preview { flex: 2 1 0; min-width: 0; aspect-ratio: 4 / 3; border-radius: 4px; background: #000; display: block; border: 1px solid var(--line); }
 
 /* ---- Modals: Connection and Microphone, opened from the header toolbar (see index.html) ---- */
 .modal-overlay {
