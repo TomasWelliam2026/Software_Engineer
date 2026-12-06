@@ -17,6 +17,13 @@ if (location.protocol !== 'file:') {
   }
 
   ready(() => {
+    // ---- Make room for the shell's own corner buttons (collapse + settings), below -------------
+    // The console's own header (its Connection/Microphone buttons, top-right) would otherwise sit
+    // directly under these fixed, always-on-top buttons, both pinned to the same corner — hence a
+    // padding push instead of just a higher z-index. Set via CSSOM, not a <style> tag: see the CSP
+    // note above the corner buttons' own styling, below.
+    document.body.style.paddingTop = '34px';
+
     // ---- Show the window the moment a call rings or is active ----------------------------------
     // The console's own ring notification needs Notification permission, which this app's
     // auto-sign-in (main.js injects the token and reloads) never obtains: that only ever happened
@@ -84,7 +91,7 @@ if (location.protocol !== 'file:') {
     // the tray icon, and the settings gear sits next to it.
     function cornerButton(right, titleText, text) {
       const btn = el('button', `
-        position:fixed; top:10px; right:${right}px; width:30px; height:30px; pointer-events:auto;
+        position:fixed; top:2px; right:${right}px; width:30px; height:30px; pointer-events:auto;
         border-radius:50%; border:1px solid ${line}; background:${DARK ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)'};
         color:${fg}; display:flex; align-items:center; justify-content:center; cursor:pointer;
         font-size:15px; font:${FONT}; transition:background .12s ease; padding:0;
