@@ -148,6 +148,13 @@ function drawBars(now) {
   } else {
     showState($('teamsState'), 'Not sent', 'off', `${sound.reason || 'Not started yet.'} ${SOUND_HOWTO}`);
   }
+  // Chrome only lets a tab's sound be captured once the user has invoked the extension directly on
+  // that tab (its toolbar icon, right-click menu item, or keyboard shortcut) — this panel's own
+  // switch can't satisfy that by itself, so turning it on here can silently fail the very first time.
+  // Spelling that out on the page itself (not just in a tooltip) is the whole fix available to us.
+  const needsInvoke = sound.state === 'stopped' && /toolbar icon/.test(sound.reason || '');
+  $('soundHint').hidden = !needsInvoke;
+  if (needsInvoke) $('soundHint').textContent = SOUND_HOWTO;
 }
 requestAnimationFrame(drawBars);
 
@@ -165,12 +172,17 @@ function renderSound() {
 
 $('soundSwitch').addEventListener('change', async () => {
   if (!$('soundSwitch').checked) {
+    await chrome.storage.local.set({ teamsSoundWanted: false });
     await chrome.runtime.sendMessage({ type: 'tab-sound-stop' }).catch(() => {});
     return;
   }
+  // Remembered up front, not only on success: if Chrome refuses because this panel can't supply the
+  // gesture it needs (see drawBars above), the very next toolbar-icon click on the Teams tab still
+  // starts it right away, with no need to also flip this switch again.
+  await chrome.storage.local.set({ teamsSoundWanted: true });
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
   const res = tab ? await chrome.runtime.sendMessage({ type: 'tab-sound-start', tabId: tab.id }).catch(() => null) : null;
-  if (!res?.ok) renderSound(); // refused: back to off (the reason is in the word's tooltip)
+  if (!res?.ok) renderSound(); // refused: back to off (the reason is shown below the switch)
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {

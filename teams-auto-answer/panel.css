@@ -91,3 +91,13 @@ button:hover { border-color: var(--muted); }
 .detail { margin: 8px 0 0; color: var(--muted); }
 .detail[data-state=connected] { color: var(--accent); }
 .detail[data-state=disconnected], .detail[data-state=invalid] { color: var(--danger); }
+
+/* Shown under the Teams-audio switch exactly when Chrome needs one more click before sending can
+   start: capturing a tab's sound requires a gesture Chrome ties to that tab (clicking this
+   extension's own toolbar icon on it, its right-click menu item, or its keyboard shortcut) — opening
+   or using this side panel doesn't count as one, so there's no way to start it from in here. */
+.hint { margin: 8px 0 0; padding: 6px 8px; border-radius: 6px; background: #fef7e0; border: 1px solid #f9ab00; color: #7a5600; font-size: 12px; }
+.hint[hidden] { display: none; }
+@media (prefers-color-scheme: dark) {
+  .hint { background: #3f3310; border-color: #b06000; color: #f9ab00; }
+}

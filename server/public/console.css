@@ -124,22 +124,20 @@ label.check input[type=checkbox]:focus-visible { outline: 2px solid var(--green)
 .panel.live { border-left: 3px solid var(--live); padding-left: 12px; }
 #activeCaller { font: 15px/1.3 var(--mono); }
 
-/* ---- Overall layout: the audio status always sits on the left; Camera and (when there's a call)
-   On-call stack on the right, Camera on top since it matters with or without a call. ---- */
-.layout { display: flex; align-items: flex-start; gap: 10px; }
-.audio-status { flex: 0 0 132px; min-width: 0; }
-.audio-status .panel, .right-col .panel { margin-bottom: 10px; }
+/* ---- Overall layout: a single column — Camera (with audio status inside it) on top, then
+   On-call below it once there's a call. ---- */
+.layout { display: flex; align-items: flex-start; }
 .right-col { flex: 1; min-width: 0; }
-.right-col .panel:last-child, .audio-status > :last-child { margin-bottom: 0; }
+.right-col .panel { margin-bottom: 10px; }
+.right-col .panel:last-child { margin-bottom: 0; }
 
-/* ---- On-call controls: four equal, evenly spaced circular icon buttons instead of a row of wide
-   text buttons, so they stay balanced in the narrower right column. The label stays in the DOM
-   (title/accessible name) even though it's visually hidden — only the icon and this row's own
-   color coding (aria-pressed, .danger) carry the state at a glance. */
-.call-row button { flex: 1; justify-content: center; border-radius: 50%; aspect-ratio: 1; padding: 0; }
-.call-row .label {
-  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
-}
+/* ---- On-call controls: four equal, evenly spaced square buttons, each a plain word under a
+   properly-sized icon (not a tiny glyph lost in a big circle) — this row's own color coding
+   (aria-pressed, .danger) still carries the state at a glance, but the label is now what you'd
+   actually read first. */
+.call-row button { flex: 1; flex-direction: column; justify-content: center; gap: 4px; border-radius: 6px; padding: 10px 4px; height: 64px; }
+.call-row .ic { width: 22px; height: 22px; }
+.call-row .label { font-size: 11px; line-height: 1.15; text-align: center; white-space: normal; }
 
 .calls { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .calls li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -160,7 +158,10 @@ label.check input[type=checkbox]:focus-visible { outline: 2px solid var(--green)
 .meter span { position: absolute; top: 0; bottom: 0; width: 2px; left: 0; background: var(--fg); }
 .meter b { position: absolute; top: 0; bottom: 0; right: 0; width: 6px; background: var(--danger); }
 .meter b[hidden] { display: none; }
-.level-db { margin-top: 3px; font: 12px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+/* The sentence this used to show (e.g. "The Teams computer isn't sending its sound. Click the
+   extension's toolbar icon…") was more than this glanceable status needs — the state word above the
+   bar (Live/Idle/Not available/Sending) already says what matters, so the line underneath is gone. */
+.level-db { display: none; }
 button[aria-pressed=true]#sendAudio { background: var(--amber); border-color: var(--amber); color: #15171a; }
 
 /* Always on screen, camera on or off (see index.html): a solid black box with nothing drawn into it
@@ -170,8 +171,18 @@ button[aria-pressed=true]#sendAudio { background: var(--amber); border-color: va
 .camera-controls { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
 .camera-controls .row { margin-top: 0; }
 .camera-controls label { margin-top: 8px; }
-.camera-controls select { width: 100%; }
+/* The Start/Stop button and both selects line up at one consistent width instead of each sizing to
+   its own content (the button used to end up narrower than the selects below it). */
+.camera-controls .row, .camera-controls select { width: 100%; }
+.camera-controls button { width: 100%; justify-content: center; }
 .preview { flex: 2 1 0; min-width: 0; aspect-ratio: 4 / 3; border-radius: 4px; background: #000; display: block; border: 1px solid var(--line); }
+
+/* Audio status, now inside the Camera panel: stacked full-width under the camera itself, set off by
+   its own rule so it still reads as a distinct readout rather than more camera controls. Each level's
+   detail line can be a full sentence (e.g. "The Teams computer isn't sending its sound…"), which a
+   half-width column was too narrow for — full width is what a sentence like that needs to stay readable. */
+.audio-status { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.audio-status .level:first-child { margin-top: 0; }
 
 /* ---- Modals: Connection and Microphone, opened from the header toolbar (see index.html) ---- */
 .modal-overlay {

@@ -43,28 +43,11 @@
     </form>
 
     <div id="main" hidden>
-      <section id="ringsSection" class="panel" hidden>
-        <h2><svg class="ic"><use href="#ic-phone-ring"/></svg>Ringing</h2>
-        <ul id="rings" class="calls"></ul>
-      </section>
-
-      <!-- Left: always-on audio status, the one thing that matters at a glance regardless of what
-           else is open. Right: Camera above On-call, since the camera is relevant with or without a
-           call but the call controls only matter once one exists. -->
+      <!-- Single column now: the audio status lives inside the Camera section itself (see below)
+           instead of a separate left-hand column, since it's the one other thing that matters
+           whether or not a call is active, same as the camera. On-call stacks below Camera, since
+           the call controls only matter once a call exists. -->
       <div class="layout">
-        <aside class="audio-status">
-          <div class="level">
-            <div class="level-top"><span>From Teams</span><span id="fromTeamsState" class="level-state">…</span></div>
-            <div class="meter"><div id="fromTeamsFill"></div><span id="fromTeamsPeak"></span></div>
-            <div id="fromTeamsDetail" class="level-db"></div>
-          </div>
-          <div class="level" id="micLevel">
-            <div class="level-top"><span>Your microphone</span><span id="micState" class="level-state">…</span></div>
-            <div class="meter"><div id="micFill"></div><span id="micPeak"></span><b id="micClip" title="Clipping" hidden></b></div>
-            <div id="micDetail" class="level-db"></div>
-          </div>
-        </aside>
-
         <div class="right-col">
           <!-- Independent of any call: started and stopped from this app alone. Camera control never
                waits on, or depends on, the server or a call being connected (see console.js
@@ -98,6 +81,26 @@
               </div>
               <video id="cameraPreview" class="preview" autoplay muted playsinline></video>
             </div>
+            <div class="audio-status">
+              <div class="level">
+                <div class="level-top"><span>From Teams</span><span id="fromTeamsState" class="level-state">…</span></div>
+                <div class="meter"><div id="fromTeamsFill"></div><span id="fromTeamsPeak"></span></div>
+                <div id="fromTeamsDetail" class="level-db"></div>
+              </div>
+              <div class="level" id="micLevel">
+                <div class="level-top"><span>Your microphone</span><span id="micState" class="level-state">…</span></div>
+                <div class="meter"><div id="micFill"></div><span id="micPeak"></span><b id="micClip" title="Clipping" hidden></b></div>
+                <div id="micDetail" class="level-db"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Ringing used to sit above Camera, so answering a call made this section jump from the
+               top of the screen to the bottom (where On-call replaces it) — moved here so incoming
+               and in-progress calls land in the same place instead of shifting around. -->
+          <section id="ringsSection" class="panel" hidden>
+            <h2><svg class="ic"><use href="#ic-phone-ring"/></svg>Ringing</h2>
+            <ul id="rings" class="calls"></ul>
           </section>
 
           <section id="active" class="panel live" hidden>
@@ -105,8 +108,8 @@
             <strong id="activeCaller"></strong>
             <div class="row call-row">
               <button id="mute"><svg class="ic"><use href="#ic-mic"/></svg><span class="label">Mute</span></button>
-              <button id="sendAudio" aria-pressed="false" title="Stop or resume sending your voice to the caller, without muting: Teams still shows you unmuted"><svg class="ic"><use href="#ic-send"/></svg><span class="label">Send audio: on</span></button>
-              <button id="notHeadset" aria-pressed="false" title="Talk through the camera's microphone instead of the headset (e.g. when you take the headset off)"><svg class="ic"><use href="#ic-headset"/></svg><span class="label">Not Headset</span></button>
+              <button id="sendAudio" aria-pressed="false" title="Stop or resume sending your voice to the caller, without muting: Teams still shows you unmuted"><svg class="ic"><use href="#ic-send"/></svg><span class="label">Hold audio</span></button>
+              <button id="notHeadset" aria-pressed="false" title="Talk through the camera's microphone instead of the headset (e.g. when you take the headset off)"><svg class="ic"><use href="#ic-headset"/></svg><span class="label">Use camera mic</span></button>
               <button id="endCall" class="danger" title="Hang up the call on the Teams computer too, not just release the bridge"><svg class="ic"><use href="#ic-hangup"/></svg><span class="label">End call</span></button>
             </div>
           </section>

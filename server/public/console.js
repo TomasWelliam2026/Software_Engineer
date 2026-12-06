@@ -98,7 +98,8 @@ function setMuted(value) {
 function setHeld(value) {
   held = !!value;
   $('sendAudio').setAttribute('aria-pressed', held);
-  $('sendAudio').querySelector('.label').textContent = held ? 'Send audio: off' : 'Send audio: on';
+  // Named for what clicking it does next (like Mute/Unmute), not the current state.
+  $('sendAudio').querySelector('.label').textContent = held ? 'Resume audio' : 'Hold audio';
   showTalking();
 }
 
@@ -269,7 +270,8 @@ function setMicSourceButton() {
   btn.disabled = krisp;
   btn.title = krisp ? 'Krisp is in use: choose the headset or camera microphone in the Krisp app' : NOT_HEADSET_TITLE;
   btn.setAttribute('aria-pressed', !krisp && micSource === 'camera');
-  btn.querySelector('.label').textContent = !krisp && micSource === 'camera' ? 'Use headset' : 'Not Headset';
+  // Named for what clicking it does next (like Mute/Unmute), not which mic is in use right now.
+  btn.querySelector('.label').textContent = !krisp && micSource === 'camera' ? 'Use headset' : 'Use camera mic';
   $('krispRow').hidden = !krispPresent;
   $('useKrisp').checked = useKrisp;
   setKrispSpeakerRow();
@@ -320,6 +322,22 @@ async function switchMic(source, { remember = true } = {}) {
   }
 }
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Whether `deviceId` is a real audio input right now, confirmed twice a beat apart: starting the
+ * camera (or any other device opening or closing) can itself make Windows' device list drop and
+ * re-add entries for a moment, so a single enumerateDevices() right as the track ends can catch the
+ * headset in that gap and look exactly like an unplug. A headset that's actually gone stays gone
+ * across both checks; one that only blipped is back by the second one.
+ */
+async function devicePresent(deviceId) {
+  const seen = async () => (await media.enumerateDevices()).some(d => d.kind === 'audioinput' && d.deviceId === deviceId);
+  if (await seen()) return true;
+  await sleep(500);
+  return seen();
+}
+
 /**
  * A headset unplugged mid-call ends its track: carry on with the camera's microphone by itself.
  * Chrome also ends a microphone track when Windows' device list changes (e.g. another microphone
@@ -333,7 +351,7 @@ function watchMic(mine) {
   const isKrisp = KRISP_LABEL.test(track.label);
   track.onended = async () => {
     if (audio !== mine || mine.ending || mine.stream?.getAudioTracks()[0] !== track) return;
-    const present = (await media.enumerateDevices()).some(d => d.kind === 'audioinput' && d.deviceId === deviceId);
+    const present = await devicePresent(deviceId);
     if (audio !== mine || mine.ending) return;
     if (isKrisp) { // Krisp closed: carry on with the headset (or reopen Krisp if it's only been reset)
       if (!present) setStatus('Krisp is no longer available: switching to the headset microphone.');
