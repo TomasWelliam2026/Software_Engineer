@@ -17,15 +17,12 @@
     <symbol id="ic-mic-off" viewBox="0 0 20 20"><path d="M7 5v4m0 3v1a3 3 0 0 0 4.6 2.55"/><path d="M13 9V5a3 3 0 0 0-3-3 3 3 0 0 0-2.2.95"/><path d="M5 10v1a5 5 0 0 0 7.5 4.33"/><path d="M15 10v1a5 5 0 0 1-.45 2.08"/><path d="M10 16v2"/><path d="M7 18h6"/><path d="M3 3l14 14"/></symbol>
     <symbol id="ic-headset" viewBox="0 0 20 20"><path d="M3 11a7 7 0 0 1 14 0v4"/><rect x="2" y="11" width="3" height="5" rx="1"/><rect x="15" y="11" width="3" height="5" rx="1"/><path d="M17 16v1a2 2 0 0 1-2 2h-2"/></symbol>
     <symbol id="ic-camera" viewBox="0 0 20 20"><rect x="2" y="6" width="11" height="9" rx="2"/><path d="M13 9l5-3v9l-5-3"/></symbol>
-    <symbol id="ic-release" viewBox="0 0 20 20"><path d="M10 3v8"/><path d="M6 7l4-4 4 4"/><path d="M4 13v2a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2"/></symbol>
-    <symbol id="ic-handback" viewBox="0 0 20 20"><path d="M8 4 3 9l5 5"/><path d="M3 9h9a5 5 0 0 1 5 5v2"/></symbol>
     <symbol id="ic-hangup" viewBox="0 0 20 20"><path d="M3 5c0 7 5 12 12 12l2-3-4-3-2 2a9 9 0 0 1-5-5l2-2-3-4z"/><path d="M3 3l14 14"/></symbol>
     <symbol id="ic-plug" viewBox="0 0 20 20"><path d="M7 2v4M13 2v4"/><path d="M5 6h10v4a5 5 0 0 1-5 5 5 5 0 0 1-5-5V6Z"/><path d="M10 15v3"/></symbol>
     <symbol id="ic-phone" viewBox="0 0 20 20"><path d="M4 4c0 7 5 12 12 12l2-3-4-2-2 2a9 9 0 0 1-5-5l2-2-2-4z"/></symbol>
     <symbol id="ic-phone-ring" viewBox="0 0 20 20"><path d="M4 4c0 7 5 12 12 12l2-3-4-2-2 2a9 9 0 0 1-5-5l2-2-2-4z"/><path d="M13 2.5a4.5 4.5 0 0 1 2.8 2.8"/><path d="M15 1a7.3 7.3 0 0 1 4 4"/></symbol>
     <symbol id="ic-list" viewBox="0 0 20 20"><path d="M4 5h12M4 10h12M4 15h8"/></symbol>
     <symbol id="ic-send" viewBox="0 0 20 20"><path d="M3 10h9"/><path d="M9 6l4 4-4 4"/><path d="M15 5v10"/></symbol>
-    <symbol id="ic-levels" viewBox="0 0 20 20"><path d="M3 12v3M7 8v7M11 5v10M15 9v6"/></symbol>
   </svg>
   <main>
     <header class="top">
@@ -50,6 +47,8 @@
     </form>
 
     <div id="main" hidden>
+      <!-- Microphone status, Krisp controls, and both level meters together: one panel instead of
+           two, since the meters are just more detail on the same "what's being heard/sent" story. -->
       <section class="panel">
         <h2><svg class="ic"><use href="#ic-mic"/></svg>Microphone</h2>
         <p id="mic" class="mic" role="status"></p>
@@ -60,6 +59,16 @@
         <label class="check" id="krispSpeakerRow" hidden title="Play the caller through the Krisp desktop app instead of the speakers directly, so Krisp also removes noise from what you hear. Needs Safe Job selected for Krisp in the Krisp app itself; off by default since otherwise the caller would play into nothing.">
           <input type="checkbox" id="useKrispSpeaker"> Also play the caller through Krisp
         </label>
+        <div class="level">
+          <div class="level-top"><span>From Teams</span><span id="fromTeamsState" class="level-state">…</span></div>
+          <div class="meter"><div id="fromTeamsFill"></div><span id="fromTeamsPeak"></span></div>
+          <div id="fromTeamsDetail" class="level-db"></div>
+        </div>
+        <div class="level" id="micLevel">
+          <div class="level-top"><span>Your microphone</span><span id="micState" class="level-state">…</span></div>
+          <div class="meter"><div id="micFill"></div><span id="micPeak"></span><b id="micClip" title="Clipping" hidden></b></div>
+          <div id="micDetail" class="level-db"></div>
+        </div>
       </section>
 
       <section id="ringsSection" class="panel" hidden>
@@ -68,17 +77,14 @@
       </section>
 
       <section id="active" class="panel live" hidden>
-        <h2><svg class="ic"><use href="#ic-phone"/></svg>On call</h2>
-        <strong id="activeCaller"></strong> <span id="activeClock" class="muted"></span>
+        <h2><svg class="ic"><use href="#ic-phone"/></svg>On call <span id="activeClock" class="muted"></span></h2>
+        <strong id="activeCaller"></strong>
         <div class="row">
           <button id="mute"><svg class="ic"><use href="#ic-mic"/></svg><span class="label">Mute</span></button>
           <button id="sendAudio" aria-pressed="false" title="Stop or resume sending your voice to the caller, without muting: Teams still shows you unmuted"><svg class="ic"><use href="#ic-send"/></svg><span class="label">Send audio: on</span></button>
           <button id="notHeadset" aria-pressed="false" title="Talk through the camera's microphone instead of the headset (e.g. when you take the headset off)"><svg class="ic"><use href="#ic-headset"/></svg><span class="label">Not Headset</span></button>
-          <button id="release" title="Stop hearing this call; the caller stays connected"><svg class="ic"><use href="#ic-release"/></svg>Release</button>
-          <button id="handBack" title="Stop the bridge; the person at the Teams computer gets the call back"><svg class="ic"><use href="#ic-handback"/></svg>Hand back to Teams computer</button>
           <button id="endCall" class="danger" title="Hang up the call on the Teams computer too, not just release the bridge"><svg class="ic"><use href="#ic-hangup"/></svg>End call</button>
         </div>
-        <p id="micSource" class="muted"></p>
       </section>
 
       <!-- Independent of any call: started and stopped from this app alone. Camera control never
@@ -88,7 +94,7 @@
       <section class="panel">
         <h2><svg class="ic"><use href="#ic-camera"/></svg>Camera</h2>
         <div class="row">
-          <button id="camera" title="Turn this computer's camera on, independently of any call. While a call is connected, it's also sent into the call in place of the Teams computer's."><svg class="ic"><use href="#ic-camera"/></svg><span class="label">Turn camera on</span></button>
+          <button id="camera" title="Turn this computer's camera on, independently of any call. While a call is connected, it's also sent into the call in place of the Teams computer's."><svg class="ic"><use href="#ic-camera"/></svg><span class="label">Start</span></button>
           <span id="cameraStatus" class="muted"></span>
         </div>
         <div class="row">
@@ -112,20 +118,6 @@
           </label>
         </div>
         <video id="cameraPreview" class="preview" autoplay muted playsinline hidden></video>
-      </section>
-
-      <section class="panel">
-        <h2><svg class="ic"><use href="#ic-levels"/></svg>Audio levels</h2>
-        <div class="level">
-          <div class="level-top"><span>From Teams</span><span id="fromTeamsState" class="level-state">…</span></div>
-          <div class="meter"><div id="fromTeamsFill"></div><span id="fromTeamsPeak"></span></div>
-          <div id="fromTeamsDetail" class="level-db"></div>
-        </div>
-        <div class="level" id="micLevel">
-          <div class="level-top"><span>Your microphone</span><span id="micState" class="level-state">…</span></div>
-          <div class="meter"><div id="micFill"></div><span id="micPeak"></span><b id="micClip" title="Clipping" hidden></b></div>
-          <div id="micDetail" class="level-db"></div>
-        </div>
       </section>
 
       <section id="callsSection" class="panel" hidden>

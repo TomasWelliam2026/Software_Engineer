@@ -147,20 +147,33 @@
 
   const toBitmap = (img) => (img ? createImageBitmap(img) : Promise.resolve(null));
 
+  // One worker, created once and kept alive across camera on/off cycles (turning the camera off
+  // only cancels its reader — see 'stop' below and the worker's own handling of it — it never
+  // closes the segmenter or the worker itself). A fresh worker per camera-on used to mean
+  // reloading the MediaPipe model from scratch every time, which is what made turning the camera
+  // back on slow; staying warm is what makes it instant like a locally-managed camera.
+  let workerPromise = null;
+  function getWorker() {
+    workerPromise ||= Promise.resolve(new Worker('background-worker.js'));
+    return workerPromise;
+  }
+
   /** Teams' method: processor -> worker (segment + composite) -> generator. */
   async function applyInWorker(source, initial = { mode: 'none' }) {
     const settings = { ...initial };
     const srcTrack = source.getVideoTracks()[0];
     const processor = new MediaStreamTrackProcessor({ track: srcTrack });
     const generator = new MediaStreamTrackGenerator({ kind: 'video' });
-    const worker = new Worker('background-worker.js');
+    const worker = await getWorker();
     let failed = false;
     const ready = new Promise((resolve) => {
-      worker.onmessage = ({ data }) => {
+      const onMessage = ({ data }) => {
+        if (data.type !== 'ready' && data.type !== 'failed') return; // not this start's reply
         if (data.type === 'failed') { failed = true; console.warn('Background effect unavailable:', data.message); }
+        worker.removeEventListener('message', onMessage);
         resolve();
       };
-      worker.onerror = () => { failed = true; resolve(); };
+      worker.addEventListener('message', onMessage);
     });
     const image = await toBitmap(settings.image);
     worker.postMessage(
@@ -189,7 +202,20 @@
 
   window.BackgroundEffect = {
     apply: (source, settings) => (workerSupported ? applyInWorker : applyOnCanvas)(source, settings),
-    preload: () => (workerSupported ? Promise.resolve() : loadSegmenter()), // the worker loads its own copy
+    // Warms the segmenter ahead of the first (and every later) camera start: in the worker case,
+    // that means actually spinning up the persistent worker and asking it to load the model now,
+    // rather than leaving that for the moment someone turns the camera on.
+    preload: () => (workerSupported
+      ? getWorker().then((worker) => new Promise((resolve) => {
+        const onMessage = ({ data }) => {
+          if (data.type !== 'preloaded' && data.type !== 'failed') return;
+          worker.removeEventListener('message', onMessage);
+          resolve();
+        };
+        worker.addEventListener('message', onMessage);
+        worker.postMessage({ type: 'preload' });
+      }))
+      : loadSegmenter()),
     method: workerSupported ? 'worker' : 'canvas',
   };
 })();

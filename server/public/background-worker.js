@@ -4,10 +4,16 @@
 // whose track is what the call sends. Nothing touches the page's main thread, so a busy or hidden
 // window doesn't stutter the video.
 //
-// Messages in:  {type:'start', readable, writable, settings, image?}  (streams transferred)
+// Messages in:  {type:'preload'}                                        (warm the segmenter only)
+//               {type:'start', readable, writable, settings, image?}  (streams transferred)
 //               {type:'settings', settings, image?}   image: ImageBitmap or null to keep the old one
 //               {type:'stop'}
-// Messages out: {type:'ready'} once the segmenter has loaded, or {type:'failed', message}
+// Messages out: {type:'preloaded'} once a 'preload' finishes, or {type:'ready'} once a 'start'
+//               finishes loading the segmenter, or {type:'failed', message} for either
+//
+// This worker and its segmenter stay alive across 'stop': 'stop' only cancels the frame reader, so
+// the next 'start' reuses the already-loaded model instead of paying for another cold load (that
+// per-start reload used to be the whole reason turning the camera back on took a while).
 
 const VENDOR = '/vendor/mediapipe/';
 const BLUR_PX = 14;
@@ -36,6 +42,15 @@ async function loadSegmenter() {
   } catch {
     return ImageSegmenter.createFromOptions(fileset, options('CPU'));
   }
+}
+
+// Cached so 'preload' and 'start' calls that overlap (or a 'start' right after a 'preload') share
+// the same load instead of racing two of them; cleared on failure so a later attempt can retry.
+let segmenterPromise = null;
+function ensureSegmenter() {
+  segmenterPromise ||= loadSegmenter();
+  segmenterPromise.catch(() => { segmenterPromise = null; });
+  return segmenterPromise;
 }
 
 function size(w, h) {
@@ -120,12 +135,19 @@ async function pump(readable, writable) {
 }
 
 self.onmessage = async ({ data }) => {
-  if (data.type === 'start') {
+  if (data.type === 'preload') {
+    try {
+      segmenter = await ensureSegmenter();
+      self.postMessage({ type: 'preloaded' });
+    } catch (err) {
+      self.postMessage({ type: 'failed', message: err.message || String(err) });
+    }
+  } else if (data.type === 'start') {
     settings = data.settings || settings;
     if (data.image) image = data.image;
     pump(data.readable, data.writable);
     try {
-      segmenter = await loadSegmenter();
+      segmenter = await ensureSegmenter();
       self.postMessage({ type: 'ready' });
     } catch (err) {
       self.postMessage({ type: 'failed', message: err.message || String(err) });
@@ -134,8 +156,8 @@ self.onmessage = async ({ data }) => {
     settings = data.settings;
     if (data.image) { image?.close?.(); image = data.image; }
   } else if (data.type === 'stop') {
+    // Only the frame reader stops: the segmenter and this worker stay warm (see the file header)
+    // so the next 'start' doesn't pay to reload the model.
     reader?.cancel().catch(() => {});
-    segmenter?.close();
-    self.close();
   }
 };

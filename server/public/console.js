@@ -301,19 +301,12 @@ async function switchMic(source, { remember = true } = {}) {
     mine.stream?.getTracks().forEach(t => t.stop());
     Object.assign(mine, { stream, src });
     watchMic(mine);
-    showMicSource(stream, source);
   } catch (err) {
     micSource = previous;
     if (remember) storage.set(previous === 'camera' ? 'camera' : '', MIC_SOURCE_KEY);
     setMicSourceButton();
     setStatus(err.name === 'NoCameraMic' ? err.message : micProblem(err));
   }
-}
-
-function showMicSource(stream, source) {
-  const track = stream.getAudioTracks()[0];
-  const how = KRISP_LABEL.test(track?.label || '') ? 'noise removed by Krisp' : 'background noise removed';
-  $('micSource').textContent = `Microphone: ${track?.label || source}, ${how}`;
 }
 
 /**
@@ -693,7 +686,6 @@ async function startCall(callId, caller, startMuted = false, { seq = 0, got = 0,
     tap.port.onmessage = (e) => toPcm(e.data);
     src.connect(highpass).connect(antiAlias).connect(tap).connect(new GainNode(ctx, { gain: 0 })).connect(ctx.destination);
     watchMic(mine);
-    showMicSource(stream, micSource);
     if (audio === mine) setMuted(muted); // shows "Talking to …" or "Muted …"
   } catch (err) {
     if (audio !== mine) return;
@@ -761,7 +753,7 @@ function endCall(message) {
 
 function setCameraButton() {
   $('camera').setAttribute('aria-pressed', !!camera);
-  $('camera').querySelector('.label').textContent = camera ? 'Turn camera off' : 'Turn camera on';
+  $('camera').querySelector('.label').textContent = camera ? 'Stop' : 'Start';
   // A background chosen here only ever reaches the caller through this computer's own camera (see
   // startCamera): disabled otherwise, so picking one while Teams still carries the call doesn't look
   // like a silent no-op.
@@ -1182,7 +1174,6 @@ $('useKrispSpeaker').addEventListener('change', () => {
 navigator.mediaDevices?.addEventListener('devicechange', () => refreshKrisp());
 setMicSourceButton();
 refreshKrisp();
-$('release').addEventListener('click', () => ws.send(JSON.stringify({ type: 'release' })));
 $('camera').addEventListener('click', () => (camera ? stopCamera() : startCamera()));
 
 // ---- Camera background (see background-effect.js) ----------------------------------------------
@@ -1233,9 +1224,6 @@ $('bgMode').addEventListener('change', () => chooseBackground($('bgMode').value)
   chooseBackground($('bgMode').value);
 })();
 
-$('handBack').addEventListener('click', () => {
-  if (active) ws.send(JSON.stringify({ type: 'stop', callId: active.callId }));
-});
 $('endCall').addEventListener('click', () => {
   if (active) ws.send(JSON.stringify({ type: 'end-call', callId: active.callId }));
 });
