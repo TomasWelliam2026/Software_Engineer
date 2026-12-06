@@ -17,13 +17,6 @@ if (location.protocol !== 'file:') {
   }
 
   ready(() => {
-    // ---- Make room for the shell's own corner buttons (collapse + settings), below -------------
-    // The console's own header (its Connection/Microphone buttons, top-right) would otherwise sit
-    // directly under these fixed, always-on-top buttons, both pinned to the same corner — hence a
-    // padding push instead of just a higher z-index. Set via CSSOM, not a <style> tag: see the CSP
-    // note above the corner buttons' own styling, below.
-    document.body.style.paddingTop = '34px';
-
     // ---- Show the window the moment a call rings or is active ----------------------------------
     // The console's own ring notification needs Notification permission, which this app's
     // auto-sign-in (main.js injects the token and reloads) never obtains: that only ever happened
@@ -88,10 +81,14 @@ if (location.protocol !== 'file:') {
 
     // Fixed-position buttons, always visible, top-right of the window: the window no longer hides
     // itself on blur (see main.js), so this collapse button is the only way to fold it back to just
-    // the tray icon, and the settings gear sits next to it.
+    // the tray icon, and the settings gear sits next to it. Lined up with the console's own header
+    // row (its Connection/Microphone buttons, further right in that same row) rather than stacked
+    // above it: same top offset, positioned just left of them with a matching 8px gap, so all four
+    // read as one row. (That row's right edge sits at the window's own right edge minus the
+    // console's 12px side padding; see server/public/console.css's `main` and `.icon-btn` rules.)
     function cornerButton(right, titleText, text) {
       const btn = el('button', `
-        position:fixed; top:2px; right:${right}px; width:30px; height:30px; pointer-events:auto;
+        position:fixed; top:10px; right:${right}px; width:30px; height:30px; pointer-events:auto;
         border-radius:50%; border:1px solid ${line}; background:${DARK ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)'};
         color:${fg}; display:flex; align-items:center; justify-content:center; cursor:pointer;
         font-size:15px; font:${FONT}; transition:background .12s ease; padding:0;
@@ -99,9 +96,9 @@ if (location.protocol !== 'file:') {
       hoverable(btn, '', `background:${DARK ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.12)'};`);
       return btn;
     }
-    const collapseBtn = cornerButton(10, 'Collapse to tray icon', '↓');
+    const collapseBtn = cornerButton(92, 'Collapse to tray icon', '↓');
     collapseBtn.addEventListener('click', () => ipcRenderer.send('collapse-popup'));
-    const toggle = cornerButton(48, 'Settings', '⚙');
+    const toggle = cornerButton(130, 'Settings', '⚙');
 
     const overlay = el('div', `
       position:fixed; inset:0; display:none; pointer-events:none;
