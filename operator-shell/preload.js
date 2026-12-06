@@ -101,11 +101,14 @@ if (location.protocol !== 'file:') {
     const ICON_DOWN = '<path d="M10 4v10M6.3 10.3L10 14l3.7-3.7"/>';
     const ICON_GEAR = '<circle cx="10" cy="10" r="2.6"/><path d="M10 2.2v2.3M10 15.5v2.3M4.4 4.4l1.6 1.6M14 14l1.6 1.6M2.2 10h2.3M15.5 10h2.3M4.4 15.6L6 14M14 6l1.6-1.6"/>';
     function cornerButton(right, titleText, iconPaths) {
+      // outline:none - without it, a focused button (e.g. right after a click) draws Chromium's
+      // default focus-visible ring in the OS accent color instead of this button's own hover/press
+      // styling; on a machine with an amber accent that read as a stray orange ring around the icon.
       const btn = el('button', `
         position:fixed; top:${TOP}px; right:${right}px; width:${SIZE}px; height:${SIZE}px; pointer-events:auto;
         border-radius:50%; border:1px solid ${line}; background:${DARK ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)'};
         color:${fg}; display:flex; align-items:center; justify-content:center; cursor:pointer;
-        font:${FONT}; transition:background .12s ease; padding:0;
+        font:${FONT}; transition:background .12s ease; padding:0; outline:none;
       `, { title: titleText });
       btn.innerHTML = `<svg viewBox="0 0 20 20" style="width:17px;height:17px;stroke:currentColor;stroke-width:1.6;fill:none;stroke-linecap:round;stroke-linejoin:round;">${iconPaths}</svg>`;
       hoverable(btn, '', `background:${DARK ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.12)'};`);
