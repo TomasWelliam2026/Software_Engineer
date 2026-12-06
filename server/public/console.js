@@ -48,6 +48,16 @@ $('serverAddress').textContent = `Server: ${location.host}`;
 // status above and the per-station detail in #stations (which needs a live /operator connection).
 const HEALTH_POLL_MS = 5000;
 
+// The header's Connection button carries this at a glance via its icon color (see console.css):
+// red if the server itself is unreachable, amber if it's reachable but the extension or Teams
+// sound isn't, green once all three are good. Called after each of the three feeds this reads.
+function updateConnectionButton() {
+  const serverOk = $('serverHealth').dataset.ok === 'true';
+  const extOk = $('extensionHealth').dataset.ok === 'true';
+  const soundOk = $('teamsSoundHealth').dataset.ok === 'true';
+  $('connectionBtn').dataset.state = !serverOk ? 'error' : (!extOk || !soundOk) ? 'warn' : 'ok';
+}
+
 async function pollHealth() {
   try {
     const res = await fetch('/healthz');
@@ -66,6 +76,7 @@ async function pollHealth() {
     $('extensionHealth').textContent = 'Teams extension status unknown: server unreachable.';
     $('extensionHealth').dataset.ok = 'false';
   }
+  updateConnectionButton();
 }
 
 pollHealth();
@@ -792,7 +803,6 @@ async function startCamera() {
     const stream = effect?.stream || raw;
     camera = { stream, raw, effect, pc: null, callId: null };
     $('cameraPreview').srcObject = stream;
-    $('cameraPreview').hidden = false;
     $('cameraStatus').textContent = 'Camera on.';
     setCameraButton();
     if (active) attachCamera(); // already on a call: send it in right away
@@ -856,8 +866,7 @@ function stopCamera() {
   effect?.stop();
   raw.getTracks().forEach(t => t.stop());
   camera = null;
-  $('cameraPreview').hidden = true;
-  $('cameraPreview').srcObject = null;
+  $('cameraPreview').srcObject = null; // the box itself (black) stays on screen; see index.html
   $('cameraStatus').textContent = '';
   setCameraButton();
 }
@@ -1048,6 +1057,7 @@ function showTeamsSoundStatus(status) {
     ? 'Teams sound coming in.'
     : `Teams sound not coming in. ${TEAMS_SOUND_HOWTO}`;
   $('teamsSoundHealth').dataset.ok = status.live ? 'true' : 'false';
+  updateConnectionButton();
 }
 
 // ---- Level meters ------------------------------------------------------------------------------
@@ -1227,6 +1237,23 @@ $('bgMode').addEventListener('change', () => chooseBackground($('bgMode').value)
 $('endCall').addEventListener('click', () => {
   if (active) ws.send(JSON.stringify({ type: 'end-call', callId: active.callId }));
 });
+
+// ---- Connection / Microphone modals -------------------------------------------------------------
+// Both used to be permanent panels; now they're detail behind a header button (see index.html),
+// opened as an overlay over whatever's already on screen (a ringing or live call included).
+function openModal(id) { $(id).hidden = false; }
+function closeModal(id) { $(id).hidden = true; }
+for (const id of ['connectionModal', 'microphoneModal']) {
+  $(id).querySelector('.modal-close').addEventListener('click', () => closeModal(id));
+  $(id).addEventListener('mousedown', (e) => { if (e.target === $(id)) closeModal(id); });
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  for (const id of ['connectionModal', 'microphoneModal']) closeModal(id);
+});
+$('connectionBtn').addEventListener('click', () => openModal('connectionModal'));
+$('microphoneBtn').addEventListener('click', () => openModal('microphoneModal'));
+
 // Any click makes later ringing audible (Chrome blocks sound until the user has interacted).
 document.addEventListener('pointerdown', unlockSound);
 

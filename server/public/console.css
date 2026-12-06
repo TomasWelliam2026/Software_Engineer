@@ -30,6 +30,19 @@ h1 { display: flex; align-items: center; gap: 8px; font: 700 18px/1.2 var(--sans
 h1::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 20%, transparent); }
 .muted { color: var(--muted); }
 
+/* ---- Header toolbar: Connection and Microphone live behind these two buttons (see index.html's
+   modals) instead of as permanent panels. The Connection button's icon color is the at-a-glance
+   status that used to take a whole panel to show (see #connectionBtn[data-state] below). */
+.toolbar { margin-top: 0; }
+.icon-btn {
+  width: 32px; height: 32px; padding: 0; border-radius: 50%; justify-content: center;
+}
+.icon-btn .ic { width: 17px; height: 17px; }
+#connectionBtn .ic { stroke: var(--muted); transition: stroke .15s ease; }
+#connectionBtn[data-state=ok] .ic { stroke: var(--green); }
+#connectionBtn[data-state=warn] .ic { stroke: var(--amber); }
+#connectionBtn[data-state=error] .ic { stroke: var(--danger); }
+
 /* Every function lives in its own bordered panel, each a clear step down from the one before. */
 .panel {
   background: var(--card); border: 1px solid var(--line); border-radius: 6px;
@@ -112,6 +125,23 @@ label.check input[type=checkbox]:focus-visible { outline: 2px solid var(--green)
 #activeCaller { font: 15px/1.3 var(--mono); }
 #cameraStatus { font: 13px var(--mono); color: var(--muted); }
 
+/* ---- Overall layout: the audio status always sits on the left; Camera and (when there's a call)
+   On-call stack on the right, Camera on top since it matters with or without a call. ---- */
+.layout { display: flex; align-items: flex-start; gap: 10px; }
+.audio-status { flex: 0 0 132px; min-width: 0; }
+.audio-status .panel, .right-col .panel { margin-bottom: 10px; }
+.right-col { flex: 1; min-width: 0; }
+.right-col .panel:last-child, .audio-status > :last-child { margin-bottom: 0; }
+
+/* ---- On-call controls: four equal, evenly spaced circular icon buttons instead of a row of wide
+   text buttons, so they stay balanced in the narrower right column. The label stays in the DOM
+   (title/accessible name) even though it's visually hidden — only the icon and this row's own
+   color coding (aria-pressed, .danger) carry the state at a glance. */
+.call-row button { flex: 1; justify-content: center; border-radius: 50%; aspect-ratio: 1; padding: 0; }
+.call-row .label {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+
 .calls { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .calls li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .calls li.card { background: var(--field); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; }
@@ -134,5 +164,19 @@ label.check input[type=checkbox]:focus-visible { outline: 2px solid var(--green)
 .level-db { margin-top: 3px; font: 12px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
 button[aria-pressed=true]#sendAudio { background: var(--amber); border-color: var(--amber); color: #15171a; }
 
-.preview[hidden] { display: none; }
-.preview { margin-top: 10px; width: 100%; max-width: 240px; border-radius: 4px; background: #000; display: block; border: 1px solid var(--line); }
+/* Always on screen, camera on or off (see index.html): a solid black box with nothing drawn into it
+   reads as "camera off" just fine, so there's no need to hide it and have the panel jump in size
+   the moment the camera comes on. */
+.preview { margin: 0 0 10px; width: 100%; aspect-ratio: 4 / 3; border-radius: 4px; background: #000; display: block; border: 1px solid var(--line); }
+
+/* ---- Modals: Connection and Microphone, opened from the header toolbar (see index.html) ---- */
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: flex; justify-content: center;
+  padding: 60px 16px 0; z-index: 100;
+}
+.modal-overlay[hidden] { display: none; }
+.modal {
+  background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 16px 40px rgba(0, 0, 0, .35);
+  padding: 14px 16px 16px; width: 100%; max-width: 340px; height: fit-content;
+}
+.modal-actions { justify-content: flex-end; }

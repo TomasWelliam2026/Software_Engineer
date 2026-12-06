@@ -27,15 +27,11 @@
   <main>
     <header class="top">
       <h1>Safe Job</h1>
+      <div class="row toolbar">
+        <button id="connectionBtn" class="icon-btn" title="Connection status"><svg class="ic"><use href="#ic-plug"/></svg></button>
+        <button id="microphoneBtn" class="icon-btn" title="Microphone settings"><svg class="ic"><use href="#ic-mic"/></svg></button>
+      </div>
     </header>
-    <section class="panel">
-      <h2><svg class="ic"><use href="#ic-plug"/></svg>Connection</h2>
-      <p id="serverAddress" class="muted"></p>
-      <p id="serverHealth" class="stations" role="status"></p>
-      <p id="extensionHealth" class="stations" role="status"></p>
-      <p id="teamsSoundHealth" class="stations" role="status"></p>
-      <p id="status" class="status" role="status">Not connected.</p>
-    </section>
 
     <form id="login" class="panel">
       <label for="token">Operator token</label>
@@ -47,9 +43,102 @@
     </form>
 
     <div id="main" hidden>
-      <!-- Microphone status, Krisp controls, and both level meters together: one panel instead of
-           two, since the meters are just more detail on the same "what's being heard/sent" story. -->
-      <section class="panel">
+      <section id="ringsSection" class="panel" hidden>
+        <h2><svg class="ic"><use href="#ic-phone-ring"/></svg>Ringing</h2>
+        <ul id="rings" class="calls"></ul>
+      </section>
+
+      <!-- Left: always-on audio status, the one thing that matters at a glance regardless of what
+           else is open. Right: Camera above On-call, since the camera is relevant with or without a
+           call but the call controls only matter once one exists. -->
+      <div class="layout">
+        <aside class="audio-status">
+          <div class="level">
+            <div class="level-top"><span>From Teams</span><span id="fromTeamsState" class="level-state">…</span></div>
+            <div class="meter"><div id="fromTeamsFill"></div><span id="fromTeamsPeak"></span></div>
+            <div id="fromTeamsDetail" class="level-db"></div>
+          </div>
+          <div class="level" id="micLevel">
+            <div class="level-top"><span>Your microphone</span><span id="micState" class="level-state">…</span></div>
+            <div class="meter"><div id="micFill"></div><span id="micPeak"></span><b id="micClip" title="Clipping" hidden></b></div>
+            <div id="micDetail" class="level-db"></div>
+          </div>
+        </aside>
+
+        <div class="right-col">
+          <!-- Independent of any call: started and stopped from this app alone. Camera control never
+               waits on, or depends on, the server or a call being connected (see console.js
+               startCamera). If a call is active when started (or becomes active while the camera is
+               already on), its video is also sent into that call; otherwise it just runs as a local
+               preview. The preview box itself (black) stays on screen whether the camera is on or
+               off, instead of disappearing, so this panel never collapses to just its buttons. -->
+          <section class="panel">
+            <h2><svg class="ic"><use href="#ic-camera"/></svg>Camera</h2>
+            <video id="cameraPreview" class="preview" autoplay muted playsinline></video>
+            <div class="row">
+              <button id="camera" title="Turn this computer's camera on, independently of any call. While a call is connected, it's also sent into the call in place of the Teams computer's."><svg class="ic"><use href="#ic-camera"/></svg><span class="label">Start</span></button>
+              <span id="cameraStatus" class="muted"></span>
+            </div>
+            <div class="row">
+              <label>Quality
+                <select id="cameraQuality" title="Applies the next time the camera is turned on.">
+                  <option value="360">Low (480x360, 15fps)</option>
+                  <option value="480" selected>Standard (640x480, 15fps)</option>
+                  <option value="720">High (1280x720, 24fps)</option>
+                </select>
+              </label>
+            </div>
+            <div class="row">
+              <label>Background
+                <select id="bgMode" disabled title="Turn the camera on first.">
+                  <option value="none">None</option>
+                  <option value="blur">Blur</option>
+                  <option value="inTheZone1">In The Zone</option>
+                  <option value="inTheZone2">In The Zone 2</option>
+                  <option value="starfieldGravJump">Starfield – Grav Jump</option>
+                </select>
+              </label>
+            </div>
+          </section>
+
+          <section id="active" class="panel live" hidden>
+            <h2><svg class="ic"><use href="#ic-phone"/></svg>On call <span id="activeClock" class="muted"></span></h2>
+            <strong id="activeCaller"></strong>
+            <div class="row call-row">
+              <button id="mute"><svg class="ic"><use href="#ic-mic"/></svg><span class="label">Mute</span></button>
+              <button id="sendAudio" aria-pressed="false" title="Stop or resume sending your voice to the caller, without muting: Teams still shows you unmuted"><svg class="ic"><use href="#ic-send"/></svg><span class="label">Send audio: on</span></button>
+              <button id="notHeadset" aria-pressed="false" title="Talk through the camera's microphone instead of the headset (e.g. when you take the headset off)"><svg class="ic"><use href="#ic-headset"/></svg><span class="label">Not Headset</span></button>
+              <button id="endCall" class="danger" title="Hang up the call on the Teams computer too, not just release the bridge"><svg class="ic"><use href="#ic-hangup"/></svg><span class="label">End call</span></button>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <section id="callsSection" class="panel" hidden>
+        <h2><svg class="ic"><use href="#ic-list"/></svg>Live calls</h2>
+        <ul id="calls" class="calls"></ul>
+      </section>
+
+    </div>
+
+    <!-- Connection and Microphone are both detail you check, not detail you watch: tucked behind a
+         header button each (the Connection button's icon itself carries the at-a-glance status, see
+         console.js updateConnectionButton) and opened as a modal over whatever's on screen, instead
+         of two panels permanently taking up space in the main flow. -->
+    <div id="connectionModal" class="modal-overlay" hidden>
+      <div class="modal" role="dialog" aria-label="Connection">
+        <h2><svg class="ic"><use href="#ic-plug"/></svg>Connection</h2>
+        <p id="serverAddress" class="muted"></p>
+        <p id="serverHealth" class="stations" role="status"></p>
+        <p id="extensionHealth" class="stations" role="status"></p>
+        <p id="teamsSoundHealth" class="stations" role="status"></p>
+        <p id="status" class="status" role="status">Not connected.</p>
+        <div class="row modal-actions"><button type="button" class="modal-close">Close</button></div>
+      </div>
+    </div>
+
+    <div id="microphoneModal" class="modal-overlay" hidden>
+      <div class="modal" role="dialog" aria-label="Microphone">
         <h2><svg class="ic"><use href="#ic-mic"/></svg>Microphone</h2>
         <p id="mic" class="mic" role="status"></p>
         <p id="stations" class="stations"></p>
@@ -59,72 +148,8 @@
         <label class="check" id="krispSpeakerRow" hidden title="Play the caller through the Krisp desktop app instead of the speakers directly, so Krisp also removes noise from what you hear. Needs Safe Job selected for Krisp in the Krisp app itself; off by default since otherwise the caller would play into nothing.">
           <input type="checkbox" id="useKrispSpeaker"> Also play the caller through Krisp
         </label>
-        <div class="level">
-          <div class="level-top"><span>From Teams</span><span id="fromTeamsState" class="level-state">…</span></div>
-          <div class="meter"><div id="fromTeamsFill"></div><span id="fromTeamsPeak"></span></div>
-          <div id="fromTeamsDetail" class="level-db"></div>
-        </div>
-        <div class="level" id="micLevel">
-          <div class="level-top"><span>Your microphone</span><span id="micState" class="level-state">…</span></div>
-          <div class="meter"><div id="micFill"></div><span id="micPeak"></span><b id="micClip" title="Clipping" hidden></b></div>
-          <div id="micDetail" class="level-db"></div>
-        </div>
-      </section>
-
-      <section id="ringsSection" class="panel" hidden>
-        <h2><svg class="ic"><use href="#ic-phone-ring"/></svg>Ringing</h2>
-        <ul id="rings" class="calls"></ul>
-      </section>
-
-      <section id="active" class="panel live" hidden>
-        <h2><svg class="ic"><use href="#ic-phone"/></svg>On call <span id="activeClock" class="muted"></span></h2>
-        <strong id="activeCaller"></strong>
-        <div class="row">
-          <button id="mute"><svg class="ic"><use href="#ic-mic"/></svg><span class="label">Mute</span></button>
-          <button id="sendAudio" aria-pressed="false" title="Stop or resume sending your voice to the caller, without muting: Teams still shows you unmuted"><svg class="ic"><use href="#ic-send"/></svg><span class="label">Send audio: on</span></button>
-          <button id="notHeadset" aria-pressed="false" title="Talk through the camera's microphone instead of the headset (e.g. when you take the headset off)"><svg class="ic"><use href="#ic-headset"/></svg><span class="label">Not Headset</span></button>
-          <button id="endCall" class="danger" title="Hang up the call on the Teams computer too, not just release the bridge"><svg class="ic"><use href="#ic-hangup"/></svg>End call</button>
-        </div>
-      </section>
-
-      <!-- Independent of any call: started and stopped from this app alone. Camera control never
-           waits on, or depends on, the server or a call being connected (see console.js startCamera).
-           If a call is active when started (or becomes active while the camera is already on), its
-           video is also sent into that call; otherwise it just runs as a local preview. -->
-      <section class="panel">
-        <h2><svg class="ic"><use href="#ic-camera"/></svg>Camera</h2>
-        <div class="row">
-          <button id="camera" title="Turn this computer's camera on, independently of any call. While a call is connected, it's also sent into the call in place of the Teams computer's."><svg class="ic"><use href="#ic-camera"/></svg><span class="label">Start</span></button>
-          <span id="cameraStatus" class="muted"></span>
-        </div>
-        <div class="row">
-          <label>Quality
-            <select id="cameraQuality" title="Applies the next time the camera is turned on.">
-              <option value="360">Low (480x360, 15fps)</option>
-              <option value="480" selected>Standard (640x480, 15fps)</option>
-              <option value="720">High (1280x720, 24fps)</option>
-            </select>
-          </label>
-        </div>
-        <div class="row">
-          <label>Background
-            <select id="bgMode" disabled title="Turn the camera on first.">
-              <option value="none">None</option>
-              <option value="blur">Blur</option>
-              <option value="inTheZone1">In The Zone</option>
-              <option value="inTheZone2">In The Zone 2</option>
-              <option value="starfieldGravJump">Starfield – Grav Jump</option>
-            </select>
-          </label>
-        </div>
-        <video id="cameraPreview" class="preview" autoplay muted playsinline hidden></video>
-      </section>
-
-      <section id="callsSection" class="panel" hidden>
-        <h2><svg class="ic"><use href="#ic-list"/></svg>Live calls</h2>
-        <ul id="calls" class="calls"></ul>
-      </section>
-
+        <div class="row modal-actions"><button type="button" class="modal-close">Close</button></div>
+      </div>
     </div>
   </main>
   <script src="background-effect.js"></script>
