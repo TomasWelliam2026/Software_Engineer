@@ -253,15 +253,14 @@ if (location.protocol !== 'file:') {
       status.textContent = '';
       errorLine.textContent = '';
       try {
-        // Only actually navigates (dropping any live call) when the server URL changed; a token-only
-        // change is saved for next reconnect so an in-progress call isn't interrupted just to look at
-        // settings - see the comment on save-config in main.js.
+        // Only actually navigates (a full page load) when the server URL changed; a token-only
+        // change applies immediately either way - see the comment on save-config in main.js.
         const result = await ipcRenderer.invoke('save-config', { serverUrl: urlField.input.value.trim(), token: tokenField.input.value.trim() });
         if (result?.reloaded) return;
         setLamp('connected');
         detail.textContent = 'Connected.';
         status.style.color = green;
-        status.textContent = 'Saved. The new token is used next time the app reconnects or restarts.';
+        status.textContent = 'Saved and applied.';
       } catch (err) {
         setLamp('error');
         detail.textContent = 'Could not save.';

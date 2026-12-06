@@ -124,14 +124,23 @@ ipcMain.handle('save-config', (event, { serverUrl: value, token: newToken }) => 
   }
   const url = parsed.toString();
   const newT = (newToken || '').trim();
-  // Only actually navigate when the server address changed, or nothing is loaded yet (first run):
-  // a token-only edit from the in-console settings overlay would otherwise reload the console and
-  // drop whatever call it's bridging, just because someone opened settings to look something up.
+  // Only actually navigate (a full page load) when the server address changed, or nothing is
+  // loaded yet (first run). A token-only edit from the in-console settings overlay still takes
+  // effect immediately below, just without a page reload: the console's own signIn() reconnects
+  // with the new token and resumes any active call exactly like any other brief reconnect, so
+  // nothing is actually interrupted by applying it right away.
   const needsReload = url !== serverUrl || !popup.webContents.getURL().startsWith('http');
   serverUrl = url;
   token = newT;
   saveConfig({ serverUrl, token });
-  if (needsReload) showConsole();
+  if (needsReload) {
+    showConsole();
+  } else {
+    popup.webContents.executeJavaScript(`
+      try { localStorage.setItem(${JSON.stringify(CONSOLE_TOKEN_KEY)}, ${JSON.stringify(newT)}); } catch {}
+      window.__callBridgeApplyToken && window.__callBridgeApplyToken(${JSON.stringify(newT)});
+    `).catch(() => {});
+  }
   return { reloaded: needsReload };
 });
 

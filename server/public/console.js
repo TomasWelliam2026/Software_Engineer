@@ -1233,6 +1233,12 @@ document.addEventListener('pointerdown', unlockSound);
 // Chrome's own install-as-desktop-app UI still works without a button of our own to trigger it.
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
+// Lets operator-shell's settings overlay apply a new token to this already-loaded console right
+// away (see main.js's save-config handler) instead of leaving it to take effect on the next
+// reconnect or restart: signIn()'s own connect() reconnects with the new token and, if a call is
+// active, resumes it exactly like any other brief reconnect, so nothing is actually interrupted.
+window.__callBridgeApplyToken = (newToken) => { if (newToken) signIn(newToken, true); };
+
 // Remembered on this computer: connect straight away (also after Windows starts the app).
 const saved = storage.get();
 if (saved) {
