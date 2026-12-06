@@ -82,13 +82,21 @@ if (location.protocol !== 'file:') {
     // Fixed-position buttons, always visible, top-right of the window: the window no longer hides
     // itself on blur (see main.js), so this collapse button is the only way to fold it back to just
     // the tray icon, and the settings gear sits next to it. Lined up with the console's own header
-    // row (its Connection/Microphone buttons, further right in that same row) rather than stacked
-    // above it: same top offset, positioned just left of them with a matching 8px gap, so all four
-    // read as one row. (That row's right edge sits at the window's own right edge minus the
-    // console's 12px side padding; see server/public/console.css's `main` and `.icon-btn` rules.)
+    // row (its Connection/Microphone buttons, further right in that same row) instead of guessing
+    // pixel offsets: the console's own button is measured below (getBoundingClientRect, in the same
+    // fixed/viewport coordinate space) and these buttons copy its exact top and size, since the
+    // row's actual height depends on the title's rendered line height, not just the button's own —
+    // a hardcoded top drifted a few px off in testing. Positioned just left of it with a matching
+    // 8px gap, so all four read as one row. (Its right edge sits at the window's own right edge
+    // minus the console's 12px side padding; see server/public/console.css's `main` rule.)
+    const headerBtn = document.getElementById('connectionBtn');
+    const headerRect = headerBtn.getBoundingClientRect();
+    const SIZE = Math.round(headerRect.height);
+    const TOP = Math.round(headerRect.top);
+    const GAP = 8;
     function cornerButton(right, titleText, text) {
       const btn = el('button', `
-        position:fixed; top:10px; right:${right}px; width:30px; height:30px; pointer-events:auto;
+        position:fixed; top:${TOP}px; right:${right}px; width:${SIZE}px; height:${SIZE}px; pointer-events:auto;
         border-radius:50%; border:1px solid ${line}; background:${DARK ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)'};
         color:${fg}; display:flex; align-items:center; justify-content:center; cursor:pointer;
         font-size:15px; font:${FONT}; transition:background .12s ease; padding:0;
@@ -96,9 +104,12 @@ if (location.protocol !== 'file:') {
       hoverable(btn, '', `background:${DARK ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.12)'};`);
       return btn;
     }
-    const collapseBtn = cornerButton(92, 'Collapse to tray icon', '↓');
+    // `right` (CSS) for a button placed immediately left of the console's own row, i.e. its right
+    // edge sitting GAP px left of that row's left edge (headerRect.left).
+    const nextToRow = Math.round(window.innerWidth - headerRect.left) + GAP;
+    const collapseBtn = cornerButton(nextToRow, 'Collapse to tray icon', '↓');
     collapseBtn.addEventListener('click', () => ipcRenderer.send('collapse-popup'));
-    const toggle = cornerButton(130, 'Settings', '⚙');
+    const toggle = cornerButton(nextToRow + SIZE + GAP, 'Settings', '⚙');
 
     const overlay = el('div', `
       position:fixed; inset:0; display:none; pointer-events:none;

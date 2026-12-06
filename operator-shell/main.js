@@ -25,7 +25,10 @@ let { serverUrl = null, token = '', openAtLogin = false } = loadConfig();
 if (process.env.CALL_BRIDGE_URL) serverUrl = process.env.CALL_BRIDGE_URL;
 
 const WINDOW_WIDTH = 420;
-const WINDOW_HEIGHT = 640;
+// Tall enough that the busiest realistic view — on a call, camera panel open, a couple of other
+// live calls listed — still fits without the console's own page needing to scroll (measured against
+// server/public's actual rendered height, not guessed).
+const WINDOW_HEIGHT = 800;
 const ANIMATION_MS = 180;
 const ANIMATION_STEPS = 14;
 
