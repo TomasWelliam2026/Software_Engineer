@@ -1,6 +1,6 @@
 {
-  "name": "Safe Job",
-  "short_name": "Safe Job",
+  "name": "Top Handler",
+  "short_name": "Top Handler",
   "description": "Answer Teams calls from this computer: hear the caller and talk through your microphone.",
   "start_url": "/",
   "scope": "/",

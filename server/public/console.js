@@ -456,7 +456,7 @@ function connect() {
       return;
     }
     // Another Call Bridge window picked this call up: it's that window's now.
-    if (e.code === 4003) endCall('This call continued in another Safe Job window.');
+    if (e.code === 4003) endCall('This call continued in another Top Handler window.');
     if (!wantConnected) { endCall(); stopListening(); showLogin('Signed out.'); return; }
     if (active) {
       // Network blip or server restart mid-call: keep the call, its sound and the microphone going and
@@ -630,12 +630,12 @@ function updateRinging(next) {
     clearInterval(ringTimer);
     ringTimer = null;
   }
-  document.title = shouldRing ? `📞 ${rings[0].caller} is calling` : 'Safe Job';
+  document.title = shouldRing ? `📞 ${rings[0].caller} is calling` : 'Top Handler';
 
   if (shouldRing && 'Notification' in window && Notification.permission === 'granted') {
     for (const r of rings) {
       if (notes.has(r.ringId) || r.answering) continue;
-      const n = new Notification('Incoming Teams call', { body: `${r.caller} — open Safe Job to answer`, tag: r.ringId, requireInteraction: true });
+      const n = new Notification('Incoming Teams call', { body: `${r.caller} — open Top Handler to answer`, tag: r.ringId, requireInteraction: true });
       n.onclick = () => { window.focus(); n.close(); };
       notes.set(r.ringId, n);
     }

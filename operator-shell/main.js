@@ -220,13 +220,13 @@ function toggleSettings() {
 
 function createTray() {
   tray = new Tray(path.join(__dirname, 'icon.png'));
-  tray.setToolTip('Safe Job');
+  tray.setToolTip('Top Handler');
   tray.on('click', toggle);
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Settings…', click: toggleSettings },
       { type: 'separator' },
-      { label: 'Quit Safe Job', click: () => app.quit() },
+      { label: 'Quit Top Handler', click: () => app.quit() },
     ])
   );
 }
