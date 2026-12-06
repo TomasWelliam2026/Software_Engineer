@@ -106,24 +106,44 @@ if (location.protocol !== 'file:') {
       // outline:none - without it, a focused button (e.g. right after a click) draws Chromium's
       // default focus-visible ring in the OS accent color instead of this button's own hover/press
       // styling; on a machine with an amber accent that read as a stray orange ring around the icon.
+      // background/border match the console's own .icon-btn exactly (var(--card)/var(--line) there)
+      // so all four header buttons read as one consistent set instead of two different styles.
       const btn = el('button', `
         position:fixed; top:${TOP}px; right:${right}px; width:${SIZE}px; height:${SIZE}px; pointer-events:auto;
-        border-radius:50%; border:1px solid ${line}; background:${DARK ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)'};
+        border-radius:50%; border:1px solid ${line}; background:${card};
         color:${fg}; display:flex; align-items:center; justify-content:center; cursor:pointer;
-        font:${FONT}; transition:background .12s ease; padding:0; outline:none;
+        font:${FONT}; transition:border-color .12s ease; padding:0; outline:none;
       `, { title: titleText });
-      btn.innerHTML = `<svg viewBox="0 0 20 20" style="width:17px;height:17px;stroke:currentColor;stroke-width:1.6;fill:none;stroke-linecap:round;stroke-linejoin:round;">${iconPaths}</svg>`;
-      hoverable(btn, '', `background:${DARK ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.12)'};`);
+      // fill/stroke set as SVG presentation attributes, not a style="" string: this page's CSP
+      // (default-src 'self', no style-src exception) silently drops style="" on elements parsed from
+      // innerHTML the same way it drops <style> tags (see the settings-card comment above) - with no
+      // style applied at all, these icons fell back to the SVG default (solid black fill, no stroke),
+      // rendering the gear as a plain filled dot and the chevron as a filled wedge instead of an
+      // outline. Presentation attributes aren't CSS and aren't subject to that restriction.
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 20 20');
+      svg.setAttribute('width', '17');
+      svg.setAttribute('height', '17');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '1.6');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      svg.innerHTML = iconPaths;
+      btn.appendChild(svg);
+      hoverable(btn, '', `border-color:${muted};`);
       return btn;
     }
-    // `right` (CSS) for a button placed immediately left of the console's own row, i.e. its right
-    // edge sitting GAP px left of that row's left edge (headerRect.left). Collapse sits closest to
-    // that row (far right of this pair) and settings just left of it, so reading the whole row
-    // left-to-right is: settings, collapse, [the console's own] connection, microphone.
+    // `right` (CSS) for settings, placed immediately left of the console's own row, i.e. its right
+    // edge sitting GAP px left of that row's left edge (headerRect.left) - so reading left-to-right:
+    // settings, [the console's own] connection, microphone, then collapse at the far right of all
+    // four (past microphone, the row's own rightmost button), not bunched in with settings.
     const nextToRow = Math.round(window.innerWidth - headerRect.left) + GAP;
-    const collapseBtn = cornerButton(nextToRow, 'Collapse to tray icon', ICON_DOWN);
+    const toggle = cornerButton(nextToRow, 'Settings', ICON_GEAR);
+    const micRect = document.getElementById('microphoneBtn').getBoundingClientRect();
+    const farRight = Math.round(window.innerWidth - micRect.right) - GAP - SIZE;
+    const collapseBtn = cornerButton(farRight, 'Collapse to tray icon', ICON_DOWN);
     collapseBtn.addEventListener('click', () => ipcRenderer.send('collapse-popup'));
-    const toggle = cornerButton(nextToRow + SIZE + GAP, 'Settings', ICON_GEAR);
 
     const overlay = el('div', `
       position:fixed; inset:0; display:none; pointer-events:none;
@@ -223,7 +243,7 @@ if (location.protocol !== 'file:') {
 
     cardEl.append(readoutRow, detail, rule1, urlField.wrap, tokenField.wrap, errorLine, rule2, loginRow, status, actions);
     overlay.appendChild(cardEl);
-    root.append(collapseBtn, toggle, overlay);
+    root.append(toggle, collapseBtn, overlay);
 
     async function openSettings() {
       try {
