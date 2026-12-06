@@ -123,7 +123,6 @@ label.check input[type=checkbox]:focus-visible { outline: 2px solid var(--green)
 /* The one bold accent in the whole page: a tally light down the side of the panel actually live. */
 .panel.live { border-left: 3px solid var(--live); padding-left: 12px; }
 #activeCaller { font: 15px/1.3 var(--mono); }
-#cameraStatus { font: 13px var(--mono); color: var(--muted); }
 
 /* ---- Overall layout: the audio status always sits on the left; Camera and (when there's a call)
    On-call stack on the right, Camera on top since it matters with or without a call. ---- */

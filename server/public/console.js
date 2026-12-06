@@ -803,7 +803,6 @@ async function startCamera() {
     const stream = effect?.stream || raw;
     camera = { stream, raw, effect, pc: null, callId: null };
     $('cameraPreview').srcObject = stream;
-    $('cameraStatus').textContent = 'Camera on.';
     setCameraButton();
     if (active) attachCamera(); // already on a call: send it in right away
   } catch (err) {
@@ -838,7 +837,6 @@ async function attachCamera() {
     await pc.setLocalDescription(offer);
     if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error('Not connected to the server.');
     ws.send(JSON.stringify({ type: 'video-offer', callId, sdp: pc.localDescription.sdp }));
-    $('cameraStatus').textContent = 'Sending this camera to the call.';
   } catch (err) {
     camera.pc?.close();
     camera.pc = null;
@@ -854,7 +852,6 @@ function detachCamera(notifyServer = true) {
   pc.close();
   camera.pc = null;
   camera.callId = null;
-  $('cameraStatus').textContent = 'Camera on.';
   if (notifyServer && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'video-stop', callId }));
 }
 
@@ -867,7 +864,6 @@ function stopCamera() {
   raw.getTracks().forEach(t => t.stop());
   camera = null;
   $('cameraPreview').srcObject = null; // the box itself (black) stays on screen; see index.html
-  $('cameraStatus').textContent = '';
   setCameraButton();
 }
 
