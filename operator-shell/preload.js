@@ -98,7 +98,9 @@ if (location.protocol !== 'file:') {
     // connection/microphone icons (server/public/index.html's #ic-plug/#ic-mic) are built the same
     // way, and a plain '⚙'/'↓' character rendered inconsistently with them (notably the gear, which
     // some fonts barely draw at this size) - this keeps all four buttons reading as one icon set.
-    const ICON_DOWN = '<path d="M10 4v10M6.3 10.3L10 14l3.7-3.7"/>';
+    // A plain chevron, not a full arrow (shaft + head): at this button's small size, a shaft line
+    // stacked under the arrowhead read as a muddy blob rather than a clear "collapse" symbol.
+    const ICON_DOWN = '<path d="M5.5 8l4.5 4.5L14.5 8"/>';
     const ICON_GEAR = '<circle cx="10" cy="10" r="2.6"/><path d="M10 2.2v2.3M10 15.5v2.3M4.4 4.4l1.6 1.6M14 14l1.6 1.6M2.2 10h2.3M15.5 10h2.3M4.4 15.6L6 14M14 6l1.6-1.6"/>';
     function cornerButton(right, titleText, iconPaths) {
       // outline:none - without it, a focused button (e.g. right after a click) draws Chromium's
