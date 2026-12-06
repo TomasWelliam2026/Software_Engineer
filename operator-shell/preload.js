@@ -97,13 +97,14 @@ if (location.protocol !== 'file:') {
     // Collapse sits past microphone, the row's own rightmost button - but console.css's `main` fills
     // the window's full width (max-width:420px == this window's own width), leaving no room there at
     // all: a fixed-position button placed past it simply rendered outside the window's right edge
-    // (clipped/off-screen), not "to the right of mic" as intended. Reserving this margin shrinks
-    // `main` (its width is auto, capped by max-width - the margin comes out of that, not off-screen)
-    // flush to the left, freeing exactly one button's width + gap at the window's right edge for it.
-    const mainEl = document.querySelector('main');
-    if (mainEl) {
-      mainEl.style.marginLeft = '0';
-      mainEl.style.marginRight = `${SIZE + GAP}px`;
+    // (clipped/off-screen), not "to the right of mic" as intended. Reserving space on the header
+    // row (`.top`) alone - not `main` itself, which an earlier version of this shrank, dragging every
+    // panel below it (the login card, Connect button, everything) left with it and leaving a bare
+    // strip down the whole right edge - shrinks only that one row, flush to the left, freeing exactly
+    // one button's width + gap next to it without disturbing the rest of the page's own width.
+    const topRow = document.querySelector('.top');
+    if (topRow) {
+      topRow.style.marginRight = `${SIZE + GAP}px`;
     }
     // Drawn as inline SVG (stroke paths, viewBox 0 0 20 20), not text glyphs: the console's own
     // connection/microphone icons (server/public/index.html's #ic-plug/#ic-mic) are built the same
