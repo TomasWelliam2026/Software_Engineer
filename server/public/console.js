@@ -660,7 +660,7 @@ async function startCall(callId, caller, startMuted = false, { seq = 0, got = 0,
   // Sound first, so the caller's first words play while the microphone is still being opened.
   // 48 kHz, the microphone's usual native rate, so Chrome rarely has to convert it.
   const ctx = new AudioContext({ sampleRate: 48000 });
-  const mine = audio = { ctx, stream: null, nextTime: 0, tap: null, played: 0, micFrames: 0, micPeak: 0, micError: null };
+  const mine = audio = { ctx, stream: null, nextTime: 0, tap: null, played: 0, micFrames: 0, inputPeak: 0, sentPeak: 0, micError: null };
   // Chrome keeps sound off in a window nobody has clicked since it opened (e.g. one Windows started):
   // say so, and the next click anywhere turns it on (unlockSound).
   ctx.onstatechange = () => {
@@ -674,6 +674,14 @@ async function startCall(callId, caller, startMuted = false, { seq = 0, got = 0,
   applyOutputSink(ctx);
   setTimeout(() => soundBlocked(mine), 1000);
   setTimeout(() => reportSound(mine), 5000); // by then the speakers and microphone have shown whether they work
+  // Keeps reporting every few seconds for the rest of the call, not just once: real-time monitoring
+  // of all audio this app sends to the server, not just a one-off snapshot near the start.
+  (function monitor() {
+    const iv = setInterval(() => {
+      if (audio !== mine) { clearInterval(iv); return; }
+      reportSound(mine);
+    }, 2000);
+  })();
   try {
     let stream;
     try {
@@ -707,10 +715,20 @@ async function startCall(callId, caller, startMuted = false, { seq = 0, got = 0,
       numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit',
     });
     const toPcm = downsampler(ctx.sampleRate, (pcm) => {
-      if (mine.micFrames++ < 250) mine.micPeak = Math.max(mine.micPeak, peakOf(pcm)); // the first 5 s, for reportSound
+      mine.micFrames++;
+      // Two separate numbers, deliberately never merged: `inputPeak` is what the mic itself picked
+      // up, whether or not it was sent; `sentPeak` is only what actually went out. Comparing them
+      // in the server log (see reportSound) is how to tell "the mic itself has nothing right now"
+      // from "the mic has something but this app isn't sending it" from "this app is sending
+      // something it shouldn't be" - three different situations a single number can't distinguish.
+      const level = peakOf(pcm);
+      mine.inputPeak = Math.max(mine.inputPeak, level);
       if (audio !== mine) return;
       micBar.feedPcm(pcm); // before Mute and Send audio: the meter shows the microphone works either way
-      if (!muted && !held) keepMic(pcm);
+      if (!muted && !held) {
+        mine.sentPeak = Math.max(mine.sentPeak, level);
+        keepMic(pcm);
+      }
     });
     tap.port.onmessage = (e) => toPcm(e.data);
     src.connect(highpass).connect(antiAlias).connect(tap).connect(new GainNode(ctx, { gain: 0 })).connect(ctx.destination);
@@ -748,8 +766,15 @@ function reportSound(mine) {
     type: 'sound', callId: active.callId,
     speakers: mine.ctx.state, playedS: +mine.played.toFixed(1),
     mic: mine.stream?.getAudioTracks()[0]?.label || null, micError: mine.micError,
-    micPeak: mine.micFrames ? +mine.micPeak.toFixed(4) : null,
+    // Since the last report (every 2 s during a call - see startCall), not since the call began:
+    // a live, moving picture of what's reaching the mic and what's actually being sent, not one
+    // static snapshot from the first few seconds.
+    inputPeak: mine.micFrames ? +mine.inputPeak.toFixed(4) : null,
+    sentPeak: mine.micFrames ? +mine.sentPeak.toFixed(4) : null,
+    muted, held,
   }));
+  mine.inputPeak = 0;
+  mine.sentPeak = 0;
 }
 
 function endCall(message) {

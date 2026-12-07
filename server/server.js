@@ -451,11 +451,17 @@ function onOperatorSocket(ws) {
         const mine = myCall();
         if (mine?.operator !== ws) break;
         const text = (v) => String(v).replace(/[^\x20-\x7e]/g, '').slice(0, 200);
-        const level = Number(msg.micPeak);
+        // dBFS for a 0..1 peak, or 'silent' for exactly 0 (log10(0) is -Infinity, not useful).
+        const dbfs = (v) => Number.isFinite(v) && v !== null ? (v > 0 ? `${Math.round(20 * Math.log10(v))} dBFS` : 'silent') : 'n/a';
         const mic = msg.micError ? `microphone failed: ${text(msg.micError)}`
           : msg.mic == null ? 'microphone not open yet'
-          : `microphone "${text(msg.mic)}"${Number.isFinite(level) && msg.micPeak !== null ? (level > 0 ? `, peak ${Math.round(20 * Math.log10(level))} dBFS` : ', SILENT') : ''}`;
-        log(`call ${mine.id.slice(0, 8)}: app sound: speakers ${text(msg.speakers)}, ${Number(msg.playedS) || 0} s of the caller played; ${mic}`);
+          : `microphone "${text(msg.mic)}"`;
+        // Printed every 2 s through the whole call (see console.js), not just once near the start:
+        // real-time monitoring of everything the app sends. `input` is what the mic itself picked
+        // up since the last line; `sent` is what actually went to the call in that same window -
+        // reported separately, never merged, so a leak (sent above silent while muted/held say it
+        // shouldn't be) reads differently here from the mic simply hearing something real.
+        log(`call ${mine.id.slice(0, 8)}: app sound: speakers ${text(msg.speakers)}, ${Number(msg.playedS) || 0} s of the caller played; ${mic}, input ${dbfs(Number(msg.inputPeak))}, sent ${dbfs(Number(msg.sentPeak))} (muted ${!!msg.muted}, held ${!!msg.held})`);
         return; // nothing for the other apps to update
       }
       case 'answer':
