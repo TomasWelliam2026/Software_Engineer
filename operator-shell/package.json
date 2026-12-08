@@ -1,6 +1,6 @@
 {
   "name": "call-bridge-shell",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Native Windows shell for the Call Bridge console: lives as a taskbar icon, expands into the console window when clicked.",
   "main": "main.js",
   "scripts": {

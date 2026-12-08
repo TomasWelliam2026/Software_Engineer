@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Teams Call Answerer",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "description": "Links Teams web to your Safe Job server, so calls ring, are answered and are talked on from the Safe Job app, and Teams' sound is heard there.",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "tabs", "sidePanel", "alarms", "tabCapture", "offscreen", "activeTab", "contextMenus"],
