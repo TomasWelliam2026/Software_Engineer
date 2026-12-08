@@ -31,6 +31,7 @@ let kept = [];      // [{ seq, pcm }], the last KEEP_FRAMES microphone frames
 let answering = null; // ringId we pressed Answer on, until the call arrives
 let muted = false;
 let held = false;   // Send audio is off: nothing from this microphone is sent, without muting Teams
+let roomPassthroughOn = false; // the extension's side panel switch (see 'calls'): this app only listens
 let clock = null;
 let rings = [];
 const notes = new Map(); // ringId -> Notification
@@ -431,7 +432,11 @@ function connect() {
         $('main').hidden = false;
         listen();
         break;
-      case 'calls': render(msg); if (msg.teamsSound) showTeamsSoundStatus(msg.teamsSound); break;
+      case 'calls':
+        render(msg);
+        if (msg.teamsSound) showTeamsSoundStatus(msg.teamsSound);
+        roomPassthroughOn = !!msg.roomPassthrough;
+        break;
       case 'taken':
         answering = null;
         if (active?.callId === msg.callId) resumed(msg);
@@ -682,6 +687,13 @@ async function startCall(callId, caller, startMuted = false, { seq = 0, got = 0,
       reportSound(mine);
     }, 2000);
   })();
+  // Room passthrough (extension side panel): Teams on the Teams computer is using its own real
+  // microphone and speaker for this call; this app only listens (to the caller, above, and to the
+  // room, via roomMic below) and opens no microphone of its own at all.
+  if (roomPassthroughOn) {
+    setStatus(`Room passthrough is on — ${caller} is talking to this computer's own microphone and speaker. You can only listen.`);
+    return;
+  }
   try {
     let stream;
     try {
@@ -1078,6 +1090,7 @@ function listen() {
     if (!wantConnected) return;
     listenTimer = setTimeout(listen, Math.min(15000, 1000 * 2 ** listenRetry++));
   };
+  listenRoomMic();
 }
 
 function stopListening() {
@@ -1086,6 +1099,62 @@ function stopListening() {
   listenWs = null;
   sock?.close();
   teams.close();
+  stopListeningRoomMic();
+}
+
+// ---- Room mic: the Teams computer's own room microphone, only while room passthrough is on --------
+// Same relay as "Teams sound" above (/listen-room-mic mirrors /listen), but played straight into this
+// page's speakers: unlike the caller's voice, this never needs a loopback through WebRTC for echo
+// cancellation, since this app sends no microphone of its own while passthrough is on (see startCall).
+let roomMicWs = null;
+let roomMicRetry = 0;
+let roomMicTimer = null;
+let roomMicCtx = null;
+let roomMicNextTime = 0;
+
+function playRoomMic(pcm) {
+  roomMicCtx ||= new AudioContext({ sampleRate: RATE });
+  if (roomMicCtx.state !== 'running') { roomMicCtx.resume().catch(() => {}); return; }
+  const samples = new Int16Array(pcm);
+  const buf = roomMicCtx.createBuffer(1, samples.length, RATE);
+  const ch = buf.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) ch[i] = samples[i] / 0x8000;
+  const now = roomMicCtx.currentTime;
+  if (roomMicNextTime < now + 0.01) roomMicNextTime = now + START_BUFFER_S;
+  if (roomMicNextTime - now > CATCHUP_S && rms(ch) < QUIET_RMS) return;
+  const src = new AudioBufferSourceNode(roomMicCtx, { buffer: buf });
+  src.connect(roomMicCtx.destination);
+  src.start(roomMicNextTime);
+  roomMicNextTime += buf.duration;
+}
+
+function listenRoomMic() {
+  if (roomMicWs && roomMicWs.readyState <= WebSocket.OPEN) return;
+  clearTimeout(roomMicTimer);
+  const sock = roomMicWs = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/listen-room-mic`);
+  sock.binaryType = 'arraybuffer';
+  sock.onopen = () => sock.send(JSON.stringify({ type: 'hello', token }));
+  sock.onmessage = (e) => {
+    if (typeof e.data !== 'string') { playRoomMic(e.data); return; }
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'ready') roomMicRetry = 0;
+  };
+  sock.onclose = () => {
+    if (roomMicWs !== sock) return;
+    roomMicWs = null;
+    if (!wantConnected) return;
+    roomMicTimer = setTimeout(listenRoomMic, Math.min(15000, 1000 * 2 ** roomMicRetry++));
+  };
+}
+
+function stopListeningRoomMic() {
+  clearTimeout(roomMicTimer);
+  const sock = roomMicWs;
+  roomMicWs = null;
+  sock?.close();
+  roomMicCtx?.close();
+  roomMicCtx = null;
+  roomMicNextTime = 0;
 }
 
 const TEAMS_SOUND_HOWTO = 'On the Teams computer, click the extension\'s toolbar icon on the Teams tab.';

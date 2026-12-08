@@ -43,6 +43,15 @@
     <span id="liveState" class="live-state" role="status">No call</span>
   </div>
 
+  <div class="section-head">
+    <h1>Room passthrough</h1>
+    <label class="switch" title="On: Teams uses this computer's own microphone and speaker; the app only listens. Off: today's normal bridge.">
+      <input type="checkbox" id="passthroughSwitch" role="switch" aria-label="Room passthrough">
+      <span class="track"></span>
+    </label>
+  </div>
+  <p class="hint">On: the call uses this computer's real microphone and speaker, like an ordinary Teams call here; the app can only listen in, on both the caller and this room. Off: the app's audio goes into the call as usual.</p>
+
   <script src="bridge.js"></script>
   <script src="panel.js"></script>
 </body>

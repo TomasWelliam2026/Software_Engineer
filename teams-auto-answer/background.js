@@ -263,6 +263,35 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   if (sound.tabId === tabId && sound.state !== 'stopped') await setTabSound({ state: 'stopped', reason: 'The Teams tab was closed.' });
 });
 
+// ---- Room passthrough: Teams uses this computer's own microphone and speaker; the local app only
+// listens (both to the caller and to this room), same as someone sitting at this computer would hear
+// and be heard. page-audio.js stops swapping in the app's audio for the call's microphone and instead
+// plays it out loud here; offscreen.js keeps the Teams tab's own sound audible locally (not just
+// relayed) and opens a second, independent capture of the room's physical microphone to relay. Off:
+// today's bridge, unchanged.
+async function roomPassthroughWanted() {
+  const { roomPassthroughWanted = false } = await chrome.storage.local.get('roomPassthroughWanted');
+  return roomPassthroughWanted;
+}
+
+async function setRoomPassthrough(on) {
+  await chrome.storage.local.set({ roomPassthroughWanted: !!on });
+  if (on && !(await hasOffscreen())) {
+    await chrome.offscreen.createDocument({
+      url: OFFSCREEN_URL, reasons: ['USER_MEDIA'],
+      justification: 'Room passthrough: captures the room microphone so the app can listen to it.',
+    });
+  }
+  if (await hasOffscreen()) {
+    const { serverUrl, token } = await getConfig();
+    chrome.runtime.sendMessage({ target: 'offscreen', type: 'room-passthrough', on: !!on, serverUrl, token }).catch(() => {});
+  }
+  for (const tab of await chrome.tabs.query({ url: TEAMS_URLS })) {
+    chrome.tabs.sendMessage(tab.id, { type: 'room-passthrough', on: !!on }).catch(() => {});
+  }
+  station.send({ type: 'room-passthrough', on: !!on });
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.target === 'offscreen') return false; // for offscreen.js
   (async () => {
@@ -288,6 +317,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await stopTabSound();
         sendResponse({ ok: true });
         break;
+      case 'room-passthrough-set': // the side panel's switch
+        await setRoomPassthrough(!!msg.on);
+        sendResponse({ ok: true });
+        break;
+      case 'get-room-passthrough': // content.js, once per Teams tab load
+        sendResponse(await roomPassthroughWanted());
+        break;
+      case 'room-mic-status': // from offscreen.js; written to the server's log, same as teams-sound-state
+        station.send({ type: 'room-mic-state', state: msg.state, reason: msg.reason || '' });
+        break;
       case 'call-detected':
         if (msg.ringId && sender.tab) {
           await updateRings((rings) => { rings[msg.ringId] = { ringId: msg.ringId, caller: msg.caller, tabId: sender.tab.id, since: Date.now() }; });
@@ -308,7 +347,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         break;
     }
   })();
-  return msg?.type === 'tab-sound-start' || msg?.type === 'tab-sound-stop'; // their answer comes later (sendResponse above)
+  // their answer comes later (sendResponse above)
+  return ['tab-sound-start', 'tab-sound-stop', 'room-passthrough-set', 'get-room-passthrough'].includes(msg?.type);
 });
 
 // ---- Setup -------------------------------------------------------------------------------------
@@ -371,6 +411,7 @@ chrome.runtime.onInstalled.addListener(async () => {
 chrome.runtime.onStartup.addListener(() => {
   keepTeamsTabsAlive();
   checkTabSound();
+  roomPassthroughWanted().then((on) => { if (on) setRoomPassthrough(true); });
 });
 
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {

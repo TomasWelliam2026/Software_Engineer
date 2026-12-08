@@ -7,8 +7,11 @@
 //   here -> background  {type:'tab-sound-status', state: 'connecting'|'sending'|'stopped', reason, tabId}
 //   here -> side panel  {type:'teams-level', db, sending}, the loudest 20 ms of every 50 ms
 // The captured sound isn't played here: Chrome takes a captured tab's sound off the speakers, so the
-// Teams computer stays silent and nothing reaches JetKVM or a microphone in the room.
+// Teams computer stays silent and nothing reaches JetKVM or a microphone in the room. Room passthrough
+// (below) is the one exception: while it's on, the captured stream is also played back through a local
+// <audio>, so the room hears Teams normally again even though the tab itself is still muted by Chrome.
 // Nothing is held back: this is live sound, so frames that can't leave right away are skipped.
+//   background -> here  {target:'offscreen', type:'room-passthrough', on, serverUrl, token}
 const { FORMAT, CLIENT, endpoint, checkServerUrl } = globalThis.TeamsCallBridge;
 const RATE = 16000;
 const FRAME = 320;                 // 20 ms at 16 kHz
@@ -24,11 +27,26 @@ let ready = false;
 let retry = 0;
 let retryTimer = null;
 let lastState = '';
+let roomPassthroughOn = false;
+let tabPlaybackEl = null; // only while roomPassthroughOn: the captured tab stream, played locally too
 
 function report(state, reason = '') {
   if (state === lastState && !reason) return;
   lastState = state;
   chrome.runtime.sendMessage({ type: 'tab-sound-status', state, reason, tabId: capture?.tabId ?? null }).catch(() => {});
+}
+
+/** Plays the captured tab's stream locally while room passthrough is on (see the note above); Chrome
+ * already took the tab itself off the speakers, so this is the only way the room hears it again. */
+function updateTabPlayback() {
+  if (!capture || !roomPassthroughOn) {
+    if (tabPlaybackEl) { tabPlaybackEl.srcObject = null; tabPlaybackEl = null; }
+    return;
+  }
+  if (tabPlaybackEl) return;
+  tabPlaybackEl = new Audio();
+  tabPlaybackEl.srcObject = capture.stream;
+  tabPlaybackEl.play().catch(() => {});
 }
 
 // ---- Capture ------------------------------------------------------------------------------------
@@ -53,6 +71,7 @@ async function start(streamId, tabId) {
   }, { once: true });
   read(capture);
   connect();
+  updateTabPlayback();
 }
 
 function stopCapture() {
@@ -62,6 +81,7 @@ function stopCapture() {
   c.reader.cancel().catch(() => {});
   c.stream.getTracks().forEach(t => t.stop());
   disconnect();
+  updateTabPlayback();
 }
 
 // ---- Level, for the side panel's "Teams audio sent" bar -------------------------------------------
@@ -162,8 +182,123 @@ chrome.runtime.onMessage.addListener((msg) => {
   } else if (msg.type === 'tab-sound-stop') {
     stopCapture();
     report('stopped', 'Stopped from the side panel: the Teams computer plays its own sound again.');
+  } else if (msg.type === 'room-passthrough') {
+    cfg = { serverUrl: msg.serverUrl, token: msg.token };
+    roomPassthroughOn = !!msg.on;
+    updateTabPlayback();
+    if (roomPassthroughOn) startRoomMic(); else stopRoomMic();
   }
 });
+
+// ---- Room mic: a second, independent capture of the physical microphone, only while room
+// passthrough is on. Not what Teams sends into the call (page-audio.js's relayMedia already gives
+// Teams the real device directly then) - this one is purely so the operator can listen to the room.
+let roomMicCapture = null; // { stream, reader }
+let roomMicWs = null;
+let roomMicReady = false;
+let roomMicRetry = 0;
+let roomMicRetryTimer = null;
+let roomMicLastState = '';
+
+function roomMicReport(state, reason = '') {
+  if (state === roomMicLastState && !reason) return;
+  roomMicLastState = state;
+  chrome.runtime.sendMessage({ type: 'room-mic-status', state, reason }).catch(() => {});
+}
+
+async function startRoomMic() {
+  if (roomMicCapture) return;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+  } catch (err) {
+    roomMicReport('stopped', `Could not open the room microphone: ${err.name}: ${err.message}`);
+    return;
+  }
+  const track = stream.getAudioTracks()[0];
+  roomMicCapture = { stream, reader: new MediaStreamTrackProcessor({ track }).readable.getReader() };
+  track.addEventListener('ended', () => {
+    stopRoomMic();
+    roomMicReport('stopped', 'The room microphone stopped (device removed, or permission revoked).');
+  }, { once: true });
+  readRoomMic(roomMicCapture);
+  connectRoomMic();
+}
+
+function stopRoomMic() {
+  if (!roomMicCapture) return;
+  const c = roomMicCapture;
+  roomMicCapture = null;
+  c.reader.cancel().catch(() => {});
+  c.stream.getTracks().forEach(t => t.stop());
+  disconnectRoomMic();
+}
+
+async function readRoomMic(c) {
+  const send = framer((frame) => {
+    if (roomMicReady && roomMicWs?.readyState === WebSocket.OPEN && roomMicWs.bufferedAmount < MAX_BUFFERED) roomMicWs.send(frame);
+  });
+  let rate = 0;
+  let resample = null;
+  let filters = [];
+  for (;;) {
+    let chunk;
+    try { chunk = await c.reader.read(); } catch { break; }
+    if (chunk.done) break;
+    const data = chunk.value;
+    try {
+      if (data.sampleRate !== rate) {
+        rate = data.sampleRate;
+        resample = resampler(rate);
+        filters = [lowpass(rate, 7000), lowpass(rate, 7000)];
+      }
+      const n = data.numberOfFrames;
+      const mono = new Float32Array(n);
+      const plane = new Float32Array(n);
+      for (let ch = 0; ch < data.numberOfChannels; ch++) {
+        data.copyTo(plane, { planeIndex: ch, format: 'f32-planar' });
+        for (let i = 0; i < n; i++) mono[i] += plane[i] / data.numberOfChannels;
+      }
+      for (const f of filters) f(mono);
+      send(resample(mono));
+    } finally {
+      data.close();
+    }
+  }
+}
+
+function connectRoomMic() {
+  disconnectRoomMic();
+  if (!roomMicCapture) return;
+  const problem = checkServerUrl(cfg.serverUrl) || (!cfg.token && 'No access token is set.');
+  if (problem) { roomMicReport('connecting', problem); return; }
+  roomMicReport('connecting');
+  const socket = roomMicWs = new WebSocket(endpoint(cfg.serverUrl, '/room-mic'));
+  socket.binaryType = 'arraybuffer';
+  socket.onopen = () => socket.send(JSON.stringify({ type: 'hello', token: cfg.token, client: CLIENT, format: FORMAT }));
+  socket.onmessage = (e) => {
+    if (typeof e.data !== 'string') return;
+    let msg;
+    try { msg = JSON.parse(e.data); } catch { return; }
+    if (msg.type === 'ready') { roomMicReady = true; roomMicRetry = 0; roomMicReport('sending'); }
+    else if (msg.type === 'error') roomMicReport('connecting', msg.message);
+  };
+  socket.onclose = (e) => {
+    if (roomMicWs !== socket) return;
+    roomMicReady = false;
+    roomMicWs = null;
+    if (!roomMicCapture) return;
+    const rejected = e.code === CLOSE_UNAUTHORIZED;
+    roomMicReport('connecting', rejected ? 'The server rejected the access token.' : `Connection to the server closed (code ${e.code}); reconnecting.`);
+    roomMicRetryTimer = setTimeout(connectRoomMic, rejected ? 60000 : Math.min(30000, 1000 * 2 ** roomMicRetry++));
+  };
+}
+
+function disconnectRoomMic() {
+  clearTimeout(roomMicRetryTimer);
+  roomMicReady = false;
+  if (roomMicWs) { const old = roomMicWs; roomMicWs = null; try { old.close(1000); } catch { /* closing */ } }
+}
 
 // ---- Sound conversion (as page-audio.js did for call audio) ---------------------------------------
 

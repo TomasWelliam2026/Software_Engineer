@@ -14,6 +14,10 @@
 //              same PCM format): callers, meetings, ringtones, notifications.
 //   /listen    Every signed-in app gets that Teams sound live from here. Nothing is held: a listener
 //              that falls behind skips frames.
+//   /room-mic, /listen-room-mic  Same shape as /teams-sound and /listen, for the room's own physical
+//              microphone: only sent while the extension's "Room passthrough" switch is on (Teams then
+//              uses this computer's real mic/speaker for the call itself; this is purely so the app
+//              can also listen to the room). See page-audio.js/offscreen.js in the extension.
 //   /healthz   Liveness check for your hosting platform.
 //
 // A call nobody has taken gets silence: nothing is sent into it until an operator takes it (there is
@@ -120,6 +124,12 @@ const answeredBy = new Map();
 const listeners = new Set();
 /** The extension's /teams-sound connection, if any, and why there is none otherwise. */
 const teamsSound = { source: null, since: 0, reason: 'The Teams computer has not sent its sound yet.' };
+/** Apps listening to the room microphone (/listen-room-mic), only relevant while room passthrough is on. */
+const roomMicListeners = new Set();
+/** The extension's /room-mic connection, if any (room passthrough mode only). */
+const roomMic = { source: null, since: 0, reason: 'Room passthrough is off, or the room microphone has not sent anything yet.' };
+/** Whether the extension's side panel has room passthrough turned on; just for the apps to show/act on. */
+let roomPassthroughOn = false;
 
 function callList() {
   return [...calls.values()].filter(c => !c.hangingUp).map(c => ({
@@ -144,9 +154,20 @@ function teamsSoundStatus() {
     : { live: false, reason: teamsSound.reason };
 }
 
+/** Whether the room microphone is coming in, for the apps and /healthz. */
+function roomMicStatus() {
+  const s = roomMic.source;
+  return s
+    ? { live: true, address: s.remote, client: s.client, since: roomMic.since }
+    : { live: false, reason: roomMic.reason };
+}
+
 /** Tells every operator about live calls, ringing calls and which Teams computers are linked. */
 function broadcastCalls() {
-  const msg = { type: 'calls', calls: callList(), rings: ringList(), stations: stations.size, stationList: stationList(), teamsSound: teamsSoundStatus() };
+  const msg = {
+    type: 'calls', calls: callList(), rings: ringList(), stations: stations.size, stationList: stationList(),
+    teamsSound: teamsSoundStatus(), roomPassthrough: roomPassthroughOn, roomMic: roomMicStatus(),
+  };
   for (const op of operators) sendJson(op, { ...msg, mine: op.callId || null });
 }
 
@@ -557,6 +578,13 @@ function onStationSocket(ws) {
       case 'teams-sound-state': // the extension's Teams sound capture, for this log (the apps see /listen)
         log(`Teams computer ${ws.remote}: Teams sound ${String(msg.state).slice(0, 20)}${msg.reason ? `: ${String(msg.reason).slice(0, 300)}` : ''}`);
         return;
+      case 'room-passthrough': // the side panel's switch; the apps see it in 'calls' (see broadcastCalls)
+        roomPassthroughOn = !!msg.on;
+        log(`Teams computer ${ws.remote}: room passthrough turned ${roomPassthroughOn ? 'on' : 'off'}`);
+        break;
+      case 'room-mic-state': // the extension's room-mic capture, for this log (the apps see /listen-room-mic)
+        log(`Teams computer ${ws.remote}: room mic ${String(msg.state).slice(0, 20)}${msg.reason ? `: ${String(msg.reason).slice(0, 300)}` : ''}`);
+        return;
       case 'answer-result': {
         const op = answeredBy.get(msg.ringId);
         if (!msg.ok) {
@@ -655,6 +683,79 @@ function onListenSocket(ws) {
   });
 }
 
+// ---- /room-mic and /listen-room-mic: the room's physical microphone, only while room passthrough
+// is on (see page-audio.js/offscreen.js). Same shape as /teams-sound and /listen above, kept as a
+// separate pair of routes/sockets rather than multiplexed onto them, so the existing Teams-sound path
+// (used whether or not passthrough is on) is untouched.
+
+function announceRoomMic() {
+  const msg = { type: 'room-mic', ...roomMicStatus() };
+  for (const l of roomMicListeners) sendJson(l, msg);
+  broadcastCalls();
+}
+
+function onRoomMicSocket(ws) {
+  let authed = false;
+  const helloTimer = setTimeout(() => ws.close(CLOSE.badHello, 'hello timeout'), HELLO_TIMEOUT_MS);
+
+  ws.on('message', (data, isBinary) => {
+    if (isBinary) {
+      if (roomMic.source !== ws) return;
+      for (const l of roomMicListeners) if (l.bufferedAmount < LIVE_MAX_BUFFERED) l.send(data, { binary: true });
+      return;
+    }
+    let msg;
+    try { msg = JSON.parse(data); } catch { return; }
+    if (authed || msg.type !== 'hello') return;
+    clearTimeout(helloTimer);
+    if (!tokenMatches(msg.token, CALL_TOKEN)) return reject(ws);
+    if (msg.format && (msg.format.sampleRate !== FORMAT.sampleRate || msg.format.encoding !== FORMAT.encoding)) {
+      sendJson(ws, { type: 'error', message: `Unsupported audio format; this server expects ${JSON.stringify(FORMAT)}.` });
+      return ws.close(CLOSE.badHello, 'format');
+    }
+    authed = true;
+    ws.client = String(msg.client || '').slice(0, 80) || 'unknown client';
+    const previous = roomMic.source;
+    roomMic.source = ws;
+    roomMic.since = Date.now();
+    if (previous) {
+      log(`Room mic now from ${ws.remote} (${ws.client}), replacing ${previous.remote}`);
+      previous.close(CLOSE.replaced, 'replaced');
+    } else {
+      log(`Room mic coming in from ${ws.remote} (${ws.client})`);
+    }
+    sendJson(ws, { type: 'ready', format: FORMAT });
+    announceRoomMic();
+  });
+
+  ws.on('close', () => {
+    clearTimeout(helloTimer);
+    if (roomMic.source !== ws) return;
+    roomMic.source = null;
+    roomMic.reason = 'The room microphone stopped (room passthrough turned off, tab closed, Chrome restarted, or connection lost).';
+    log(`Room mic from ${ws.remote} stopped`);
+    announceRoomMic();
+  });
+}
+
+function onListenRoomMicSocket(ws) {
+  const helloTimer = setTimeout(() => ws.close(CLOSE.badHello, 'hello timeout'), HELLO_TIMEOUT_MS);
+  ws.on('message', (data, isBinary) => {
+    if (isBinary || roomMicListeners.has(ws)) return;
+    let msg;
+    try { msg = JSON.parse(data); } catch { return; }
+    clearTimeout(helloTimer);
+    if (msg.type !== 'hello' || !tokenMatches(msg.token, OPERATOR_TOKEN)) return reject(ws);
+    roomMicListeners.add(ws);
+    sendJson(ws, { type: 'ready', format: FORMAT });
+    sendJson(ws, { type: 'room-mic', ...roomMicStatus() });
+  });
+  ws.on('close', () => {
+    clearTimeout(helloTimer);
+    roomMicListeners.delete(ws);
+  });
+}
+
 // ---- HTTP + WebSocket upgrade ------------------------------------------------------------
 
 /** Path of a request, or null for junk that URL() can't parse (scanners send things like "//"). */
@@ -669,6 +770,7 @@ const server = http.createServer((req, res) => {
     const health = {
       ok: true, uptimeSec: Math.round(process.uptime()), calls: calls.size, ringing: rings.size, teamsComputers: stations.size, apps: operators.size,
       teamsSound: { ...teamsSoundStatus(), listeners: listeners.size },
+      roomPassthrough: roomPassthroughOn, roomMic: { ...roomMicStatus(), listeners: roomMicListeners.size },
     };
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(health));
     return;
@@ -694,11 +796,13 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMess
 const ROUTES = {
   '/call': onCallSocket, '/operator': onOperatorSocket, '/station': onStationSocket,
   '/teams-sound': onTeamsSoundSocket, '/listen': onListenSocket,
+  '/room-mic': onRoomMicSocket, '/listen-room-mic': onListenRoomMicSocket,
 };
 
 const WHO = {
   '/call': 'extension call', '/operator': 'Call Bridge app', '/station': 'Teams computer',
   '/teams-sound': 'Teams sound', '/listen': 'app (Teams sound)',
+  '/room-mic': 'room mic', '/listen-room-mic': 'app (room mic)',
 };
 
 /** Closes a sign-in with a wrong token, and logs it so a misconfigured computer shows up in the log. */

@@ -398,6 +398,12 @@
   };
   window.postMessage({ __tca: 'connect' }, '*', [pageChannel.port2]);
 
+  // ---- Room passthrough: whether Teams should use this computer's own mic/speaker -----------
+  // Just relayed to the page; see page-audio.js and panel.js/background.js for what it does.
+  chrome.runtime.sendMessage({ type: 'get-room-passthrough' }).then((on) => {
+    pagePort.postMessage({ type: 'passthrough', on: !!on });
+  }).catch(() => {});
+
   // The bridge starts when a person answers: by pressing Teams' own accept button here, or by
   // clicking Answer in the local app (see 'remote-answer'), which arms it itself: the click the
   // extension then makes is untrusted, so it isn't counted twice.
@@ -440,6 +446,10 @@
   }, true);
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg.type === 'room-passthrough') {
+      pagePort.postMessage({ type: 'passthrough', on: !!msg.on });
+      return;
+    }
     if (msg.type === 'bridge-arm') {
       // Sent to every frame: whichever frame holds the call's audio connection starts the bridge.
       callers.clear(); // only the latest answered call matters

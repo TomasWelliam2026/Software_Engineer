@@ -42,6 +42,11 @@
   let options = {};    // { iceServers } for camera control, from the server
   let armed = null;    // { callId, timer, poll }
   let bridge = null;
+  // Room passthrough: Teams uses this computer's own microphone and speaker; see onCommand below and
+  // the "Room passthrough" switch in the side panel. Read fresh by relayMedia() (so it's exactly what
+  // the mic/camera request actually got) and by sync()/createBridge() (so a call started before a
+  // mid-call flip keeps behaving the way it started: flipping the switch takes effect on the next call).
+  let passthroughOn = false;
 
   const post = (msg, transfer) => port?.postMessage(msg, transfer || []);
 
@@ -83,7 +88,7 @@
     // tracks; see relayMedia() below.
     const getUserMedia = win.MediaDevices.prototype.getUserMedia;
     win.MediaDevices.prototype.getUserMedia = function (constraints = {}) {
-      return relayMedia(win, constraints, () => getUserMedia.call(this, constraints));
+      return relayMedia(win, constraints, (override) => getUserMedia.call(this, override || constraints));
     };
 
     // On a computer with no camera (or no microphone), Teams greys out its Camera (Mic) button and
@@ -284,10 +289,19 @@
     return relayHub().dest.stream.getAudioTracks()[0].clone();
   }
 
-  /** Teams' microphone/camera request, answered with the relay's tracks, as a stream of the asking frame. */
+  /** Teams' microphone/camera request, answered with the relay's tracks, as a stream of the asking frame.
+   * Room passthrough (audio only): Teams gets this computer's real microphone, same as without the
+   * extension; the call's camera (if any) is still the operator's relay track. */
   function relayMedia(win, constraints, native) {
     const { audio, video } = constraints || {};
     if (!audio && !video) return native(); // let Chrome report the error
+    if (audio && passthroughOn) {
+      if (!video) return native(constraints);
+      return native({ ...constraints, video: false }).then((real) => {
+        real.addTrack(relayVideoTrack());
+        return real;
+      });
+    }
     try {
       const tracks = [];
       if (audio) tracks.push(relayAudioTrack());
@@ -714,9 +728,26 @@
         noteReceiving(pc);
         peers.add(pc);
         remoteAudio(pc).forEach(t => clock.offer(t));
-        audioSenders(pc).forEach(t => inject(t, engine.outTrack, isConnected(pc)));
+        // Room passthrough: Teams' own microphone (already given to it by relayMedia) is left alone,
+        // so it goes out untouched; the operator's audio plays locally instead (see playEngineLocally).
+        if (!passthroughOn) audioSenders(pc).forEach(t => inject(t, engine.outTrack, isConnected(pc)));
       }
+      if (passthroughOn) playEngineLocally();
       applyVideo(); // a newly-synced peer (or a late Teams video transceiver) also gets the camera
+    }
+
+    // ---- Room passthrough: the operator's audio played out loud here, instead of into the call -----
+    let engineAudioEl = null;
+    function playEngineLocally() {
+      if (engineAudioEl) return;
+      engineAudioEl = new Audio();
+      engineAudioEl.srcObject = new MediaStream([engine.outTrack]);
+      engineAudioEl.play().catch(() => {});
+    }
+    function stopEngineLocally() {
+      if (!engineAudioEl) return;
+      engineAudioEl.srcObject = null;
+      engineAudioEl = null;
     }
 
     /** Writes down when Teams renegotiates a connection of the call to stop bringing in audio. */
@@ -753,6 +784,7 @@
       // keeps the call's link to the server open after the call (seen live on 2026-12-05).
       try {
         stopVideo();
+        stopEngineLocally();
         for (const [sender, original] of injected) {
           nativeReplaceTrack.call(sender, original).catch(() => {}); // fails harmlessly if the call is gone
         }
@@ -887,6 +919,7 @@
   function onCommand({ data }) {
     switch (data?.type) {
       case 'config': options = { ...options, ...data.options }; break;
+      case 'passthrough': passthroughOn = !!data.on; break;
       case 'arm': arm(data.callId); break;
       case 'audio': if (bridge?.callId === data.callId) bridge.play(data.pcm); break;
       case 'mute': if (bridge?.callId === data.callId) bridge.setMuted(!!data.muted); break;

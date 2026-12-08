@@ -195,6 +195,16 @@ chrome.storage.onChanged.addListener((changes, area) => {
     sound = changes.tabSound.newValue || { state: 'stopped' };
     renderSound();
   }
+  if (area === 'local' && changes.roomPassthroughWanted) {
+    $('passthroughSwitch').checked = !!changes.roomPassthroughWanted.newValue;
+  }
+});
+
+// ---- Room passthrough: Teams uses this computer's own mic/speaker; the app only listens ---------
+// Remembered like the Teams-sound switch; background.js applies it to every Teams tab and to the
+// room-microphone capture (offscreen.js), and tells the server so the app knows to stop sending.
+$('passthroughSwitch').addEventListener('change', async () => {
+  await chrome.runtime.sendMessage({ type: 'room-passthrough-set', on: $('passthroughSwitch').checked }).catch(() => {});
 });
 
 (async () => {
@@ -205,4 +215,5 @@ chrome.storage.onChanged.addListener((changes, area) => {
   voice = (await chrome.storage.session.get('voice')).voice || null;
   sound = (await chrome.storage.session.get('tabSound')).tabSound || sound;
   renderSound();
+  $('passthroughSwitch').checked = !!(await chrome.storage.local.get('roomPassthroughWanted')).roomPassthroughWanted;
 })();
