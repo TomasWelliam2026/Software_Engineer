@@ -7,6 +7,23 @@ const TEAMS_URLS = [
   'https://teams.live.com/*',
 ];
 const bridges = new Map(); // callId -> { handle, tabId }
+const OFFSCREEN_URL = 'offscreen.html';
+
+async function hasOffscreen() {
+  return (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })).length > 0;
+}
+
+/** Creates the offscreen document if it isn't already open. It holds: the station's WebSocket (see
+ * below - an offscreen document has no idle timeout, unlike this worker, which Chrome can stop after
+ * ~30 s idle and would otherwise drop that connection along with it) and, when those are on, the Teams
+ * sound / room mic captures (offscreen.js). */
+async function ensureOffscreen() {
+  if (await hasOffscreen()) return;
+  await chrome.offscreen.createDocument({
+    url: OFFSCREEN_URL, reasons: ['USER_MEDIA'],
+    justification: 'Keeps a real-time connection to the Call Bridge server alive, and captures audio for Teams sound / room passthrough when those are on.',
+  });
+}
 
 // Clicking the toolbar icon opens the side panel (see action.onClicked under "Teams sound"). Chrome
 // doesn't open it by itself: a click that only opens the panel doesn't count as invoking the extension,
@@ -67,26 +84,26 @@ async function updateRings(fn) {
   await chrome.storage.session.set({ rings });
 }
 
-const station = Bridge.createStation({
-  getConfig: async () => ({ ...(await getConfig()), enabled: true }), // connects once URL and token are set
-  onStatus: (s) => chrome.storage.session.set({ stationStatus: { ...s, time: Date.now() } }),
-  onOpen: async () => {
-    for (const r of Object.values(await getRings())) station.send({ type: 'ringing', ringId: r.ringId, caller: r.caller });
+// The socket itself lives in the offscreen document (offscreen.js), not here: this worker can be
+// stopped by Chrome after ~30 s idle, which would tear down a WebSocket (and its ping/retry timers)
+// held here along with everything else. An offscreen document has no such idle timeout, so the
+// connection survives as long as the extension does, not just as long as the worker stays awake.
+// This object is a thin proxy: send() and ensure() just relay to it over chrome.runtime messages;
+// the real onStatus/onOpen/onCommand handling is below, in the 'station-*' cases of onMessage.
+const station = {
+  async ensure() {
+    await ensureOffscreen();
+    chrome.runtime.sendMessage({ target: 'offscreen', type: 'station-config', ...(await getConfig()), enabled: true }).catch(() => {});
   },
-  onCommand: async (cmd) => {
-    const ring = (await getRings())[cmd.ringId];
-    const action = cmd.type === 'decline' ? 'decline' : (cmd.mode || 'audio');
-    let res = { ok: false, message: 'That call is no longer ringing on the Teams computer.' };
-    if (ring) {
-      res = (await chrome.tabs.sendMessage(ring.tabId, { type: 'remote-answer', ringId: cmd.ringId, action }).catch(() => null))
-        || { ok: false, message: 'The Teams tab did not respond.' };
-    }
-    station.send({ type: 'answer-result', ringId: cmd.ringId, ok: !!res.ok, message: res.message });
+  send(msg) {
+    chrome.runtime.sendMessage({ target: 'offscreen', type: 'station-send', msg }).catch(() => {});
   },
-});
+};
 
 station.ensure();
-// The worker can be stopped while idle; the alarm brings it back and reconnects if needed.
+// Chrome rarely closes the offscreen document on its own (a crash, or Chrome itself restarting); this
+// notices and reopens it. 1 minute is the shortest period chrome.alarms allows - the offscreen document
+// no longer depends on it to stay connected, this is only a backstop for that document having vanished.
 chrome.alarms.create('station', { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== 'station') return;
@@ -162,7 +179,6 @@ async function showVoice(msg) {
 // Once started it keeps running, across Teams reloads and while other tabs (Outlook, say) are in front,
 // until Chrome or the extension restarts, the tab is closed or the switch is turned off. The captured
 // tab is silent on the Teams computer.
-const OFFSCREEN_URL = 'offscreen.html';
 const SOUND_MENU = 'send-teams-sound';
 const SOUND_HOWTO = 'Click the extension\'s toolbar icon on the Teams tab (or right-click the Teams page and choose "Send Teams sound to Safe Job").';
 
@@ -182,10 +198,6 @@ async function getTabSound() {
 async function setTabSound(sound) {
   await chrome.storage.session.set({ tabSound: { ...sound, time: Date.now() } });
   await updateBadge();
-}
-
-async function hasOffscreen() {
-  return (await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })).length > 0;
 }
 
 /** Starts sending tab `tabId`'s sound (moving it from another tab, if one was captured). Returns { ok, message }. */
@@ -212,12 +224,7 @@ async function tryStartTabSound(tabId) {
   } catch (err) {
     return { ok: false, message: `Chrome didn't allow capturing the Teams tab (${err.message}). Click the extension's toolbar icon on the Teams tab, then turn the switch on.` };
   }
-  if (!(await hasOffscreen())) {
-    await chrome.offscreen.createDocument({
-      url: OFFSCREEN_URL, reasons: ['USER_MEDIA'],
-      justification: 'Sends the Teams tab\'s sound to the Safe Job server all the time.',
-    });
-  }
+  await ensureOffscreen();
   const { serverUrl, token } = await getConfig();
   await setTabSound({ state: 'connecting', reason: '', tabId, title: tab.title || 'Teams' });
   chrome.runtime.sendMessage({ target: 'offscreen', type: 'tab-sound-start', streamId, tabId, serverUrl, token }).catch(() => {});
@@ -277,12 +284,7 @@ async function roomPassthroughWanted() {
 
 async function setRoomPassthrough(on) {
   await chrome.storage.local.set({ roomPassthroughWanted: !!on });
-  if (on && !(await hasOffscreen())) {
-    await chrome.offscreen.createDocument({
-      url: OFFSCREEN_URL, reasons: ['USER_MEDIA'],
-      justification: 'Room passthrough: captures the room microphone so the app can listen to it.',
-    });
-  }
+  if (on) await ensureOffscreen();
   if (await hasOffscreen()) {
     const { serverUrl, token } = await getConfig();
     chrome.runtime.sendMessage({ target: 'offscreen', type: 'room-passthrough', on: !!on, serverUrl, token }).catch(() => {});
@@ -300,6 +302,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'voice':
         await showVoice(msg);
         break;
+      case 'station-status': // from offscreen.js
+        await chrome.storage.session.set({ stationStatus: { ...msg.status, time: Date.now() } });
+        break;
+      case 'station-open': // from offscreen.js: the station socket just connected
+        for (const r of Object.values(await getRings())) station.send({ type: 'ringing', ringId: r.ringId, caller: r.caller });
+        break;
+      case 'station-command': { // from offscreen.js: the operator app asked to answer/decline a ring
+        const cmd = msg.cmd;
+        const ring = (await getRings())[cmd.ringId];
+        const action = cmd.type === 'decline' ? 'decline' : (cmd.mode || 'audio');
+        let res = { ok: false, message: 'That call is no longer ringing on the Teams computer.' };
+        if (ring) {
+          res = (await chrome.tabs.sendMessage(ring.tabId, { type: 'remote-answer', ringId: cmd.ringId, action }).catch(() => null))
+            || { ok: false, message: 'The Teams tab did not respond.' };
+        }
+        station.send({ type: 'answer-result', ringId: cmd.ringId, ok: !!res.ok, message: res.message });
+        break;
+      }
       case 'tab-sound-status': { // from offscreen.js
         const sound = await getTabSound();
         await setTabSound({ ...sound, state: msg.state, reason: msg.reason || '', tabId: msg.tabId ?? sound.tabId });

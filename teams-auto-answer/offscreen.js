@@ -1,18 +1,37 @@
-// The extension's offscreen page: holds the capture of the Teams tab's sound (everything the tab plays:
-// callers, meetings, ringtones, notifications) and sends it to the server's /teams-sound all the time,
-// in the call bridge's format (PCM s16le, mono, 16 kHz, 20 ms frames). background.js starts it with a
-// stream id from chrome.tabCapture and hands on the server settings; this page reports back.
-//   background -> here  {target:'offscreen', type:'tab-sound-start', streamId, tabId, serverUrl, token}
-//                       | {target:'offscreen', type:'tab-sound-config', serverUrl, token} | {target:'offscreen', type:'tab-sound-stop'}
-//   here -> background  {type:'tab-sound-status', state: 'connecting'|'sending'|'stopped', reason, tabId}
-//   here -> side panel  {type:'teams-level', db, sending}, the loudest 20 ms of every 50 ms
+// The extension's offscreen page: holds everything that needs a real-time connection to outlive this
+// extension's service worker, which Chrome can stop after ~30 s idle (tearing down anything it holds,
+// including an open WebSocket and its timers). An offscreen document has no such idle timeout, so what
+// lives here survives as long as the extension does:
+//  - the station: the always-on link that lets the operator app see rings and answer them (see below).
+//  - the capture of the Teams tab's sound (everything the tab plays: callers, meetings, ringtones,
+//    notifications), sent to the server's /teams-sound all the time, in the call bridge's format
+//    (PCM s16le, mono, 16 kHz, 20 ms frames). background.js starts it with a stream id from
+//    chrome.tabCapture and hands on the server settings; this page reports back.
+//      background -> here  {target:'offscreen', type:'tab-sound-start', streamId, tabId, serverUrl, token}
+//                          | {target:'offscreen', type:'tab-sound-config', serverUrl, token} | {target:'offscreen', type:'tab-sound-stop'}
+//      here -> background  {type:'tab-sound-status', state: 'connecting'|'sending'|'stopped', reason, tabId}
+//      here -> side panel  {type:'teams-level', db, sending}, the loudest 20 ms of every 50 ms
 // The captured sound isn't played here: Chrome takes a captured tab's sound off the speakers, so the
 // Teams computer stays silent and nothing reaches JetKVM or a microphone in the room. Room passthrough
 // (below) is the one exception: while it's on, the captured stream is also played back through a local
 // <audio>, so the room hears Teams normally again even though the tab itself is still muted by Chrome.
 // Nothing is held back: this is live sound, so frames that can't leave right away are skipped.
 //   background -> here  {target:'offscreen', type:'room-passthrough', on, serverUrl, token}
-const { FORMAT, CLIENT, endpoint, checkServerUrl } = globalThis.TeamsCallBridge;
+const { FORMAT, CLIENT, endpoint, checkServerUrl, createStation } = globalThis.TeamsCallBridge;
+
+// ---- Station: see background.js for why this socket lives here rather than in the service worker.
+// background.js keeps the ring list, talks to the Teams tab and answers the operator app's commands;
+// this just holds the connection and relays both ways.
+//   background -> here  {target:'offscreen', type:'station-config', serverUrl, token, enabled}
+//                      | {target:'offscreen', type:'station-send', msg}
+//   here -> background  {type:'station-status', status} | {type:'station-open'} | {type:'station-command', cmd}
+let stationCfg = { serverUrl: '', token: '', enabled: false };
+const station = createStation({
+  getConfig: async () => stationCfg,
+  onStatus: (s) => chrome.runtime.sendMessage({ type: 'station-status', status: s }).catch(() => {}),
+  onOpen: () => chrome.runtime.sendMessage({ type: 'station-open' }).catch(() => {}),
+  onCommand: (cmd) => chrome.runtime.sendMessage({ type: 'station-command', cmd }).catch(() => {}),
+});
 const RATE = 16000;
 const FRAME = 320;                 // 20 ms at 16 kHz
 const MAX_BUFFERED = 15 * 640;     // 300 ms not leaving: skip frames instead of falling behind
@@ -172,7 +191,12 @@ function disconnect() {
 
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg?.target !== 'offscreen') return;
-  if (msg.type === 'tab-sound-start') {
+  if (msg.type === 'station-config') {
+    stationCfg = { serverUrl: msg.serverUrl, token: msg.token, enabled: !!msg.enabled };
+    station.ensure();
+  } else if (msg.type === 'station-send') {
+    station.send(msg.msg);
+  } else if (msg.type === 'tab-sound-start') {
     cfg = { serverUrl: msg.serverUrl, token: msg.token };
     start(msg.streamId, msg.tabId);
   } else if (msg.type === 'tab-sound-config') {
