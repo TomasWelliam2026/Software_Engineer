@@ -239,14 +239,15 @@ async function checkTabSound() {
   }
 }
 
-// The toolbar icon: opens the side panel, and on the Teams tab starts sending if the switch is on.
+// The toolbar icon: opens the side panel, and on the Teams tab starts sending right away (same as the
+// context menu item and the keyboard shortcut), so a single press is enough even the first time the
+// switch was off — no need to press the icon, then separately flip the panel's switch.
 // sidePanel.open needs the click's user gesture, so it's called before anything is awaited.
 chrome.action.onClicked.addListener((tab) => {
   chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
-  (async () => {
-    if (tab.id === undefined || !TEAMS_PAGE.test(tab.url || '') || !(await soundWanted())) return;
-    await startTabSound(tab.id);
-  })();
+  if (tab.id === undefined || !TEAMS_PAGE.test(tab.url || '')) return;
+  setSoundWanted(true);
+  startTabSound(tab.id);
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== SOUND_MENU || tab?.id === undefined) return;
